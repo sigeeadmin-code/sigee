@@ -48,7 +48,7 @@ export async function procesarAviso(deps, entrada) {
 
   // Evita el doble envío por descuido: si ya se envió un correo de esta inasistencia, hay que confirmar el reenvío.
   if (!reenviar) {
-    const { data: previo } = await supabase.from('avisos_inasistencia').select('id').eq('estudiante_id', est.id).eq('fecha', fecha).like('mensaje', 'Aviso por correo%').limit(1);
+    const { data: previo } = await supabase.from('avisos_inasistencia').select('id').eq('estudiante_id', est.id).eq('fecha', fecha).eq('canal', 'email').limit(1);
     if (previo?.length) return { status: 409, body: { error: 'Ya se envió un correo de esta inasistencia al representante.', yaEnviado: true } };
   }
 
@@ -61,7 +61,7 @@ export async function procesarAviso(deps, entrada) {
 
   // Constancia: queda como aviso en la ficha del estudiante (igual que el de WhatsApp).
   const { error: eIns } = await supabase.from('avisos_inasistencia').insert({
-    institucion_id: est.institucion_id, estudiante_id: est.id, fecha,
+    institucion_id: est.institucion_id, estudiante_id: est.id, fecha, canal: 'email',
     mensaje: `Aviso por correo a ${destinos.join(', ')}: inasistencia del ${fecha}${curso ? ' — ' + curso : ''}.`.slice(0, 500), enviado_por: perfil.id
   });
   if (eIns) console.error('[correos] enviado pero no se pudo registrar el aviso', eIns.message);

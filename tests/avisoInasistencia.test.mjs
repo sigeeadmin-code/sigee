@@ -102,6 +102,7 @@ test('éxito: envía una vez a los correos de la base, deja constancia y no obed
   assert.equal(b.inserts[0].tabla, 'avisos_inasistencia');
   assert.match(b.inserts[0].fila.mensaje, /^Aviso por correo a madre@correo\.com, padre@correo\.com/);
   assert.equal(b.inserts[0].fila.enviado_por, 'p1');
+  assert.equal(b.inserts[0].fila.canal, 'email');   // la columna vale 'whatsapp' por defecto: hay que fijarla
   assert.equal(b.inserts[0].fila.fecha, '2026-11-26');
 });
 
