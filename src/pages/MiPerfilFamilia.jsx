@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useSession } from '../lib/SessionContext.jsx';
 import { fetchHijosDeRepresentante, fetchEstudianteIdPorProfile, fetchEstudiantePerfil } from '../lib/data.js';
 import { supabase } from '../lib/supabase.js';
+import PushNotificaciones from '../components/PushNotificaciones.jsx';
 
 const ROL_REP = { padre: 'Padre', madre: 'Madre', tutor: 'Representante', representante: 'Representante' };
 const fmtFecha = f => (f ? new Date(f + 'T00:00:00').toLocaleDateString('es-EC', { day: '2-digit', month: 'long', year: 'numeric' }) : '');
@@ -14,8 +15,7 @@ const edad = f => {
 };
 const soloDigitos = t => String(t || '').replace(/[^\d+]/g, '');
 
-// "Mi perfil" de ESTUDIANTE y REPRESENTANTE: solo lectura. El estudiante ve su ficha; el representante, la de cada hijo.
-// La RLS de Supabase garantiza que solo se lean datos propios; aquí no se edita nada.
+// "Mi perfil" de ESTUDIANTE y REPRESENTANTE: solo lectura + activación de push.
 export default function MiPerfilFamilia() {
   const { profile, institucion } = useSession();
   const esPadre = profile.rolDb === 'padre';
@@ -76,7 +76,6 @@ export default function MiPerfilFamilia() {
   const madre = reps.find(r => r.rol_representante === 'madre');
   const otros = reps.filter(r => r !== padre && r !== madre);
   const listaReps = [padre, madre, ...otros].filter(Boolean);
-  // Contacto de emergencia: aún no se designa uno en la base; se toma el primero con teléfono (madre, padre u otro representante).
   const emergencia = [madre, padre, ...otros].find(r => r && soloDigitos(r.telefono)) || null;
   const iniciales = `${(ficha?.nombres || '?')[0]}${(ficha?.apellidos || '')[0] || ''}`;
   const actualizado = ficha?.updated_at ? new Date(ficha.updated_at).toLocaleString('es-EC', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'America/Guayaquil' }) : '';
@@ -92,6 +91,19 @@ export default function MiPerfilFamilia() {
 
   return (
     <div>
+      {/* Push: visible para padre/madre y estudiante con portal */}
+      <div className="card" style={{ marginBottom: 14 }}>
+        <div className="ch"><h3>Notificaciones en el celular</h3></div>
+        <div className="cb">
+          <p style={{ margin: '0 0 12px', fontSize: 13, color: 'var(--slate)' }}>
+            {esPadre
+              ? 'Activa las alertas para enterarte al instante de faltas o atrasos de tus representados.'
+              : 'Activa las alertas para recibir avisos importantes del plantel en este dispositivo.'}
+          </p>
+          <PushNotificaciones />
+        </div>
+      </div>
+
       {esPadre && hijos.length > 1 && (
         <div style={{ marginBottom: 12 }}>
           <select className="fc" style={{ maxWidth: 320 }} value={estudianteId || ''} onChange={e => setEstudianteId(e.target.value)}>
