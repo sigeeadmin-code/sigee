@@ -1,9 +1,11 @@
 // Notificaciones automáticas al registrar falta (ausente) o atraso.
 // - Email al representante (Resend)
+// - Push (Web + FCM) a representantes con suscripción activa
 // - Notificación In-App para Inspección y Administración (tabla notificaciones)
 import { supabase } from './supabase.js';
 import { correoConfigurado, enviarCorreo, correoValido } from './correo.js';
 import { estadoDemoInstitucion } from './demo.js';
+import { enviarPushAUsuarios, usuariosDeRepresentantes } from './pushEnvio.js';
 
 const ESTADOS_AVISO = new Set(['ausente', 'atraso']);
 
@@ -51,16 +53,12 @@ export function plantillaAvisoAsistencia({ estudianteNombre, curso, materia, doc
 
 function escapeHtml(s) {
   return String(s || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/&/g, '&')
+    .replace(/</g, '<')
+    .replace(/>/g, '>')
+    .replace(/"/g, '"');
 }
 
-/**
- * Crea una notificación In-App para el personal del plantel (inspección + admin).
- * Una sola notificación por lote de faltas/atrasos del mismo guardado.
- */
 async function crearNotificacionInApp({ institucionId, fecha, cursoNombre, materiaNombre, docenteNombre, novedades, estById, registradoPor }) {
   if (!novedades.length) return null;
 
@@ -85,9 +83,8 @@ async function crearNotificacionInApp({ institucionId, fecha, cursoNombre, mater
     (cursoNombre ? `Curso: ${cursoNombre}\n` : '') +
     `Fecha: ${fechaCorta(fecha)}\n\n` +
     lineas.join('\n') +
-    '\n\nLos representantes con correo registrado recibieron aviso automático por email.';
+    '\n\nLos representantes con correo o push activo recibieron aviso automático.';
 
-  // Rellenamos creado_por y created_by por compatibilidad con distintas migraciones.
   const autor = registradoPor || null;
   const fila = {
     institucion_id: institucionId,
@@ -103,12 +100,10 @@ async function crearNotificacionInApp({ institucionId, fecha, cursoNombre, mater
   };
 
   let { data, error } = await supabase.from('notificaciones').insert(fila).select('id').single();
-  // Si la columna created_by no existe, reintentar solo con creado_por.
   if (error && /created_by/i.test(error.message || '')) {
     const { created_by: _omit, ...sinCreatedBy } = fila;
     ({ data, error } = await supabase.from('notificaciones').insert(sinCreatedBy).select('id').single());
   }
-  // Si creado_por tampoco existe (solo created_by), reintentar al revés.
   if (error && /creado_por/i.test(error.message || '')) {
     const { creado_por: _omit, ...sinCreadoPor } = fila;
     ({ data, error } = await supabase.from('notificaciones').insert(sinCreadoPor).select('id').single());
@@ -120,15 +115,43 @@ async function crearNotificacionInApp({ institucionId, fecha, cursoNombre, mater
   return data?.id || null;
 }
 
-/**
- * Dado el lote de registros ya guardados:
- * 1) Envía correo a representantes (ausente/atraso)
- * 2) Crea notificación In-App para inspección/admin
- *
- * @returns {{ enviados, fallidos, omitidos, detalle, inAppId }}
- */
+async function enviarPushRepresentantes({ novedades, estById, cursoNombre, materiaNombre, fecha }) {
+  const estudianteIds = [...new Set(novedades.map(r => r.estudiante_id))];
+  const userIds = await usuariosDeRepresentantes(estudianteIds);
+  if (!userIds.length) {
+    return { enviados: 0, fallidos: 0, omitidos: 0, detalle: [{ motivo: 'Representantes sin usuario/push' }] };
+  }
+
+  if (novedades.length === 1) {
+    const reg = novedades[0];
+    const est = estById[reg.estudiante_id];
+    const nombre = est ? `${est.apellidos || ''} ${est.nombres || ''}`.trim() : 'su representado';
+    const tipo = etiquetaEstado(reg.estado);
+    return enviarPushAUsuarios(userIds, {
+      titulo: `Aviso de ${tipo}`,
+      cuerpo: `${nombre}${cursoNombre ? ' (' + cursoNombre + ')' : ''} registró ${tipo}${materiaNombre ? ' en ' + materiaNombre : ''} el ${fechaCorta(fecha)}.`,
+      url: '/justificaciones',
+      tag: `asist-${reg.estudiante_id}-${fecha}`,
+      preferencia: 'faltas_atrasos'
+    });
+  }
+
+  const nF = novedades.filter(r => r.estado === 'ausente').length;
+  const nA = novedades.filter(r => r.estado === 'atraso').length;
+  const partes = [];
+  if (nF) partes.push(`${nF} falta${nF === 1 ? '' : 's'}`);
+  if (nA) partes.push(`${nA} atraso${nA === 1 ? '' : 's'}`);
+  return enviarPushAUsuarios(userIds, {
+    titulo: `Asistencia ${fechaCorta(fecha)}`,
+    cuerpo: `${partes.join(' y ')}${cursoNombre ? ' · ' + cursoNombre : ''}${materiaNombre ? ' · ' + materiaNombre : ''}. Abre SIGEE para más detalle.`,
+    url: '/justificaciones',
+    tag: `asist-lote-${fecha}`,
+    preferencia: 'faltas_atrasos'
+  });
+}
+
 export async function notificarFaltasYAtrasos({ institucionId, docenteMateriaId, fecha, registrosGuardados, registradoPor }) {
-  const resultado = { enviados: 0, fallidos: 0, omitidos: 0, detalle: [], inAppId: null };
+  const resultado = { enviados: 0, fallidos: 0, omitidos: 0, detalle: [], inAppId: null, push: null };
 
   const novedades = (registrosGuardados || []).filter(r => ESTADOS_AVISO.has(r.estado));
   if (!novedades.length) return resultado;
@@ -163,17 +186,19 @@ export async function notificarFaltasYAtrasos({ institucionId, docenteMateriaId,
 
   try {
     resultado.inAppId = await crearNotificacionInApp({
-      institucionId,
-      fecha,
-      cursoNombre,
-      materiaNombre,
-      docenteNombre,
-      novedades,
-      estById,
-      registradoPor
+      institucionId, fecha, cursoNombre, materiaNombre, docenteNombre, novedades, estById, registradoPor
     });
   } catch (e) {
     console.warn('[notificacionesAsistencia] In-App falló:', e?.message || e);
+  }
+
+  try {
+    resultado.push = await enviarPushRepresentantes({
+      novedades, estById, cursoNombre, materiaNombre, fecha
+    });
+  } catch (e) {
+    console.warn('[notificacionesAsistencia] Push falló:', e?.message || e);
+    resultado.push = { enviados: 0, fallidos: 0, omitidos: 0, detalle: [{ motivo: e?.message || String(e) }] };
   }
 
   if ((await estadoDemoInstitucion(institucionId)).es_demo) {
