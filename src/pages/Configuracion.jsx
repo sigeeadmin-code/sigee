@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { useSession } from '../lib/SessionContext.jsx';
 import { supabase, ROLE_GROUP, ROLE_LABELS } from '../lib/supabase.js';
+import PushNotificaciones from '../components/PushNotificaciones.jsx';
 
 const ESPERA_S = 60;
 const ocultar = c => { const [u, d] = String(c || '').split('@'); return d ? `${u.slice(0, 2)}${'•'.repeat(Math.max(2, u.length - 2))}@${d}` : ''; };
 
-/** Configuración de la cuenta: datos básicos y cambio de contraseña confirmado por correo electrónico. */
+/** Configuración de la cuenta: datos básicos, push y cambio de contraseña confirmado por correo. */
 export default function Configuracion() {
   const { profile, institucion, solicitarRecuperacion } = useSession();
   const [correo, setCorreo] = useState(profile?.email || '');
@@ -40,6 +41,15 @@ export default function Configuracion() {
             <div><dt>Correo</dt><dd>{correo || '—'}</dd></div>
             <div><dt>Institución</dt><dd>{institucion?.nombre || (profile?.rolDb === 'super_admin' ? 'Todos los planteles' : '—')}</dd></div>
           </dl>
+        </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 14 }}>
+        <div className="ch"><h3>Notificaciones en el dispositivo</h3></div>
+        <div className="cb">
+          <div className="push-wrap">
+            <PushNotificaciones />
+          </div>
         </div>
       </div>
 
