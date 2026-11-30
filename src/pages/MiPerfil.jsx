@@ -2,11 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { useSession } from '../lib/SessionContext.jsx';
 import { fetchMiFichaDocente, actualizarMiPerfilDocente, subirArchivo } from '../lib/data.js';
 import { FormDocentePersonales, FormDocenteTitulos } from '../components/FormulariosPersona.jsx';
+import PushNotificaciones from '../components/PushNotificaciones.jsx';
 
 const CAMPOS_EDITABLES = ['telefono', 'direccion', 'residencia', 'fecha_nacimiento', 'genero', 'tipo_sangre', 'etnia', 'discapacidad', 'provincia', 'canton', 'foto_url'];
 
-// Perfil del docente. Lo ve todo docente y lo edita con el MISMO editor de docentes del plantel (pestañas Personales y Títulos),
-// solo si el administrador del plantel lo habilitó. Apellidos, nombres, cédula y correo quedan en solo lectura.
 export default function MiPerfil() {
   const { profile, institucion, permisos, recargarPermisos } = useSession();
   const [ficha, setFicha] = useState(null);
@@ -74,6 +73,13 @@ export default function MiPerfil() {
         <div className="cb form-grid">
           {dato('Cédula', ficha.cedula)}{dato('Correo electrónico', ficha.email)}{dato('Teléfono / celular', ficha.telefono)}
           {dato('Situación laboral', ficha.situacion)}{dato('Área', ficha.area)}{dato('Dirección', ficha.direccion)}
+        </div>
+      </div>
+
+      <div className="card" style={{ marginTop: 14 }}>
+        <div className="ch"><h3>Notificaciones en el dispositivo</h3></div>
+        <div className="cb">
+          <PushNotificaciones />
         </div>
       </div>
 
