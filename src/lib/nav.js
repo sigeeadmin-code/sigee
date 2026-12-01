@@ -46,6 +46,7 @@ export const NAV_BY_ROL = {
       { to: '/modulos-plantel', label: 'Módulos por plantel', icon: 'ti ti-toggle-right' },
       { to: '/diagnostico', label: 'Diagnóstico del sistema', icon: 'ti ti-activity-heartbeat' },
       { to: '/soporte-tic', label: 'Soporte TIC', icon: 'ti ti-headset' },
+      { to: '/manuales', label: 'Manuales', icon: 'ti ti-book-2' },
       { to: '/configuracion', label: 'Configuración', icon: 'ti ti-settings' }
     ]}
   ],
@@ -88,6 +89,7 @@ export const NAV_BY_ROL = {
       { to: '/licencias', label: 'Licencias y activación', icon: 'ti ti-credit-card' }
     ]},
     { cat: 'Sistema', items: [
+      { to: '/manuales', label: 'Manuales', icon: 'ti ti-book-2' },
       { to: '/configuracion', label: 'Configuración', icon: 'ti ti-settings' }
     ]}
   ],
@@ -119,6 +121,7 @@ export const NAV_BY_ROL = {
       { to: '/licencias', label: 'Licencias y activación', icon: 'ti ti-credit-card', soloRolDb: ['contador_plantel', 'administrativo'] }
     ]},
     { cat: 'Sistema', items: [
+      { to: '/manuales', label: 'Manuales', icon: 'ti ti-book-2' },
       { to: '/configuracion', label: 'Configuración', icon: 'ti ti-settings' }
     ]}
   ],
@@ -158,6 +161,7 @@ export const NAV_BY_ROL = {
       { to: '/consulta-horarios', label: 'Consulta de horarios', icon: 'ti ti-calendar-search' }
     ]},
     { cat: 'Sistema', items: [
+      { to: '/manuales', label: 'Manuales', icon: 'ti ti-book-2' },
       { to: '/configuracion', label: 'Configuración', icon: 'ti ti-settings' }
     ]}
   ],
@@ -180,6 +184,7 @@ export const NAV_BY_ROL = {
       { to: '/tareas', label: 'Tareas y avisos', icon: 'ti ti-clipboard-list' }
     ]},
     { cat: 'Sistema', items: [
+      { to: '/manuales', label: 'Manuales', icon: 'ti ti-book-2' },
       { to: '/configuracion', label: 'Configuración', icon: 'ti ti-settings' }
     ]}
   ],
@@ -197,6 +202,7 @@ export const NAV_BY_ROL = {
       { to: '/tareas', label: 'Tareas', icon: 'ti ti-clipboard-list' }
     ]},
     { cat: 'Sistema', items: [
+      { to: '/manuales', label: 'Manuales', icon: 'ti ti-book-2' },
       { to: '/configuracion', label: 'Configuración', icon: 'ti ti-settings' }
     ]}
   ],
@@ -213,6 +219,7 @@ export const NAV_BY_ROL = {
       { to: '/justificaciones', label: 'Justificaciones', icon: 'ti ti-file-check' }
     ]},
     { cat: 'Sistema', items: [
+      { to: '/manuales', label: 'Manuales', icon: 'ti ti-book-2' },
       { to: '/configuracion', label: 'Configuración', icon: 'ti ti-settings' }
     ]}
   ]

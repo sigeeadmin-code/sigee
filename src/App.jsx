@@ -57,6 +57,7 @@ const ConsultaHorarios = cargar(() => import('./pages/ConsultaHorarios.jsx'));
 const Notificaciones = cargar(() => import('./pages/Notificaciones.jsx'));
 const MiPlantel = cargar(() => import('./pages/MiPlantel.jsx'));
 const Configuracion = cargar(() => import('./pages/Configuracion.jsx'));
+const Manuales = cargar(() => import('./pages/Manuales.jsx'));
 const Calendario = cargar(() => import('./pages/Calendario.jsx'));
 const Justificaciones = cargar(() => import('./pages/Justificaciones.jsx'));
 const MiAsistencia = cargar(() => import('./pages/MiAsistencia.jsx'));
@@ -154,6 +155,7 @@ function Gate() {
         <Route path="/usuarios" element={<Protegida path="/usuarios"><Usuarios /></Protegida>} />
         <Route path="/financiero" element={<Protegida path="/financiero"><FinancieroRuta /></Protegida>} />
         <Route path="/configuracion" element={<Configuracion />} />
+        <Route path="/manuales" element={<Protegida path="/manuales"><Manuales /></Protegida>} />
         <Route path="/mi-plantel" element={<Protegida path="/mi-plantel"><MiPlantel /></Protegida>} />
         <Route path="/tareas" element={<Protegida path="/tareas"><Tareas /></Protegida>} />
         <Route path="/asistencia" element={<Protegida path="/asistencia"><Asistencia /></Protegida>} />

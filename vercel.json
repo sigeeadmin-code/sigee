@@ -1,5 +1,5 @@
 {
   "rewrites": [
-    { "source": "/((?!assets/|version\\.json|favicon).*)", "destination": "/index.html" }
+    { "source": "/((?!assets/|manuales/|version\\.json|favicon).*)", "destination": "/index.html" }
   ]
 }
