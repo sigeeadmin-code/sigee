@@ -1,3 +1,4 @@
+import { desactivarPushDeEsteDispositivo } from './push.js';
 import React, { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react';
 import { supabase, ROLE_GROUP, SUPABASE_URL, SUPABASE_ANON_KEY } from './supabase.js';
 import { crearMonitorTic } from './ticMonitor.js';
@@ -123,6 +124,7 @@ export function SessionProvider({ children }) {
   const limpiezaLocal = async (motivo) => {
     try { await monitorTic.current?.cerrar(motivo); } catch { /* no bloquea el cierre */ }
     try { borrarTodosLosBorradores(); limpiarCacheConsultas(); } catch { /* es solo limpieza */ }   // equipo compartido: no deja notas ni datos del usuario anterior
+    try { await desactivarPushDeEsteDispositivo(); } catch { /* equipo compartido: este navegador deja de recibir los avisos de la cuenta que se cierra */ }
   };
   const logout = useCallback(async () => {
     // Hub de Colegio Lumen: si el Super Admin está probando un usuario demo, al cerrar sesión vuelve al Hub (no al login).

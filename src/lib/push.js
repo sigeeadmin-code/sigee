@@ -1,11 +1,15 @@
 /**
- * SIGEE · Push unificado (Web Push + preparación FCM)
- * Cliente: registro de Service Worker, suscripción VAPID y preferencias.
+ * SIGEE · Notificaciones push (Web Push). Lado del navegador.
+ *
+ * - La clave pública VAPID la entrega el servidor (GET /push/estado): no hace falta una variable VITE_ ni un redeploy.
+ * - El dispositivo se registra con la función de base de datos registrar_push_web(), que lo REASIGNA al usuario
+ *   que inicia sesión (equipo compartido) y toma la institución de la sesión, no del cliente.
+ * - Al cerrar sesión se llama desactivarPushDeEsteDispositivo() para que el usuario siguiente no reciba avisos ajenos.
  */
+import { supabase } from './supabase.js';
+import { API_URL } from './data.js';
 
-import { supabase } from './supabaseClient.js';
-
-const VAPID_PUBLIC_KEY = import.meta.env.VITE_VAPID_PUBLIC_KEY || '';
+export const PREFERENCIAS_PUSH = ['faltas_atrasos'];   // tipos de aviso que el servidor envía hoy
 
 function urlBase64ToUint8Array(base64String) {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -16,31 +20,23 @@ function urlBase64ToUint8Array(base64String) {
   return arr;
 }
 
-function detectarDispositivo() {
-  const ua = navigator.userAgent || '';
+export function detectarDispositivo(ua = (typeof navigator !== 'undefined' && navigator.userAgent) || '') {
   let browser = 'Navegador';
   if (/edg/i.test(ua)) browser = 'Edge';
   else if (/chrome|crios/i.test(ua)) browser = 'Chrome';
   else if (/firefox|fxios/i.test(ua)) browser = 'Firefox';
-  else if (/safari/i.test(ua) && !/chrome|crios/i.test(ua)) browser = 'Safari';
-
+  else if (/safari/i.test(ua)) browser = 'Safari';
   let os = 'Desconocido';
-  if (/windows/i.test(ua)) os = 'Windows';
-  else if (/android/i.test(ua)) os = 'Android';
+  if (/android/i.test(ua)) os = 'Android';
   else if (/iphone|ipad|ipod/i.test(ua)) os = 'iOS';
+  else if (/windows/i.test(ua)) os = 'Windows';
   else if (/mac/i.test(ua)) os = 'macOS';
   else if (/linux/i.test(ua)) os = 'Linux';
-
   return `${browser} · ${os}`;
 }
 
 export function pushSoportado() {
-  return (
-    typeof window !== 'undefined' &&
-    'serviceWorker' in navigator &&
-    'PushManager' in window &&
-    'Notification' in window
-  );
+  return typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 }
 
 export function permisoActual() {
@@ -48,7 +44,27 @@ export function permisoActual() {
   return Notification.permission; // 'default' | 'granted' | 'denied'
 }
 
-/** Registra el Service Worker y devuelve la registration */
+/** En iPhone/iPad las notificaciones web solo funcionan si SIGEE está instalado en la pantalla de inicio. */
+export function requiereInstalarEnIOS() {
+  if (typeof navigator === 'undefined') return false;
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
+  const instalada = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  return ios && !instalada;
+}
+
+async function conSesion(ruta, opciones = {}) {
+  const { data: sesion } = await supabase.auth.getSession();
+  const token = sesion?.session?.access_token;
+  if (!token) throw new Error('Sesión expirada. Vuelve a iniciar sesión.');
+  const resp = await fetch(`${API_URL}${ruta}`, { ...opciones, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...(opciones.headers || {}) } });
+  const cuerpo = await resp.json().catch(() => ({}));
+  if (!resp.ok) throw new Error(cuerpo.error || `Error del servidor (${resp.status}).`);
+  return cuerpo;
+}
+
+/** { configurado, clavePublica } — si el servidor aún no tiene las claves VAPID, configurado es false. */
+export function estadoServidorPush() { return conSesion('/push/estado'); }
+
 export async function registrarServiceWorker() {
   if (!pushSoportado()) throw new Error('Este navegador no soporta notificaciones push.');
   const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
@@ -56,143 +72,94 @@ export async function registrarServiceWorker() {
   return reg;
 }
 
-/**
- * Solicita permiso, crea la suscripción Web Push y la guarda en Supabase.
- * @returns {{ ok: boolean, mensaje: string, subscription?: object }}
- */
-export async function activarPushWeb({ institucionId } = {}) {
-  if (!pushSoportado()) {
-    return { ok: false, mensaje: 'Tu navegador no soporta notificaciones push.' };
-  }
-  if (!VAPID_PUBLIC_KEY) {
-    return { ok: false, mensaje: 'Falta configurar VITE_VAPID_PUBLIC_KEY en el entorno.' };
-  }
+/** Endpoint de la suscripción de ESTE navegador (o null). Sirve para saber cuál fila de la lista es «este equipo». */
+export async function endpointActual() {
+  try {
+    if (!pushSoportado()) return null;
+    const reg = await navigator.serviceWorker.getRegistration('/');
+    const sub = await reg?.pushManager?.getSubscription();
+    return sub?.endpoint || null;
+  } catch { return null; }
+}
+
+function mismaClave(sub, bytes) {
+  const actual = sub?.options?.applicationServerKey;
+  if (!actual) return false;
+  const a = new Uint8Array(actual);
+  return a.length === bytes.length && a.every((v, i) => v === bytes[i]);
+}
+
+/** Pide permiso, suscribe este navegador y lo registra a nombre del usuario actual. */
+export async function activarPushWeb() {
+  if (!pushSoportado()) return { ok: false, mensaje: 'Tu navegador no soporta notificaciones push.' };
+  if (requiereInstalarEnIOS()) return { ok: false, mensaje: 'En iPhone o iPad, primero instala SIGEE: toca Compartir y luego «Añadir a pantalla de inicio»; después ábrelo desde ese ícono.' };
+  let estado;
+  try { estado = await estadoServidorPush(); } catch (e) { return { ok: false, mensaje: e.message }; }
+  if (!estado.configurado || !estado.clavePublica) return { ok: false, mensaje: 'Las notificaciones aún no están habilitadas en el servidor. Avisa al administrador.' };
 
   const permiso = await Notification.requestPermission();
   if (permiso !== 'granted') {
-    return {
-      ok: false,
-      mensaje: permiso === 'denied'
-        ? 'Has bloqueado las notificaciones. Actívalas en la configuración del navegador.'
-        : 'No se concedió el permiso de notificaciones.'
-    };
+    return { ok: false, mensaje: permiso === 'denied'
+      ? 'Bloqueaste las notificaciones. Actívalas en la configuración del sitio (candado junto a la dirección) y recarga la página.'
+      : 'No se concedió el permiso de notificaciones.' };
   }
 
+  const clave = urlBase64ToUint8Array(estado.clavePublica);
   const reg = await registrarServiceWorker();
   let sub = await reg.pushManager.getSubscription();
-  if (!sub) {
-    sub = await reg.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
-    });
-  }
+  if (sub && !mismaClave(sub, clave)) { try { await sub.unsubscribe(); } catch { /* se vuelve a crear */ } sub = null; }
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: clave });
 
   const json = sub.toJSON();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { ok: false, mensaje: 'Debes iniciar sesión.' };
-
-  // Desactivar posibles suscripciones previas con el mismo endpoint
-  await supabase
-    .from('push_subscriptions')
-    .update({ activo: false, updated_at: new Date().toISOString() })
-    .eq('endpoint', json.endpoint);
-
-  const fila = {
-    usuario_id: user.id,
-    institucion_id: institucionId || null,
-    plataforma: 'web',
-    endpoint: json.endpoint,
-    p256dh: json.keys?.p256dh || null,
-    auth: json.keys?.auth || null,
-    user_agent: navigator.userAgent?.slice(0, 400) || null,
-    dispositivo: detectarDispositivo(),
-    activo: true,
-    ultimo_uso: new Date().toISOString(),
-    updated_at: new Date().toISOString()
-  };
-
-  const { error } = await supabase.from('push_subscriptions').insert(fila);
-  if (error) {
-    // Si ya existe (unique), reactivar
-    if (/duplicate|unique/i.test(error.message)) {
-      await supabase
-        .from('push_subscriptions')
-        .update({ ...fila, activo: true })
-        .eq('endpoint', json.endpoint);
-    } else {
-      return { ok: false, mensaje: error.message };
-    }
-  }
-
-  return { ok: true, mensaje: 'Notificaciones activadas en este dispositivo.', subscription: json };
+  const { error } = await supabase.rpc('registrar_push_web', {
+    p_endpoint: json.endpoint, p_p256dh: json.keys?.p256dh, p_auth_key: json.keys?.auth,
+    p_user_agent: (navigator.userAgent || '').slice(0, 400), p_dispositivo: detectarDispositivo()
+  });
+  if (error) return { ok: false, mensaje: error.message };
+  return { ok: true, mensaje: 'Notificaciones activadas en este dispositivo.' };
 }
 
-/** Lista las suscripciones activas del usuario actual */
+/** Dispositivos activos del usuario actual (la RLS solo deja ver los propios). */
 export async function listarMisSuscripciones() {
   const { data, error } = await supabase
     .from('push_subscriptions')
-    .select('id, plataforma, dispositivo, endpoint, fcm_token, activo, ultimo_uso, created_at, preferencias')
+    .select('id, plataforma, dispositivo, endpoint, ultimo_uso, created_at, preferencias')
     .eq('activo', true)
     .order('ultimo_uso', { ascending: false });
   if (error) throw error;
   return data || [];
 }
 
-/** Revoca (desactiva) una suscripción por id */
-export async function revocarSuscripcion(id) {
-  const { error } = await supabase
-    .from('push_subscriptions')
-    .update({ activo: false, updated_at: new Date().toISOString() })
-    .eq('id', id);
+/** Desactiva un dispositivo. Solo se da de baja la suscripción de ESTE navegador si el dispositivo revocado es este. */
+export async function revocarSuscripcion(id, endpoint) {
+  const { error } = await supabase.from('push_subscriptions').update({ activo: false, updated_at: new Date().toISOString() }).eq('id', id);
   if (error) throw error;
-
-  // Si es la suscripción actual del navegador, también desuscribirse del PushManager
   try {
-    const reg = await navigator.serviceWorker.getRegistration();
-    const sub = await reg?.pushManager?.getSubscription();
-    if (sub) await sub.unsubscribe();
+    const actual = await endpointActual();
+    if (actual && endpoint && actual === endpoint) {
+      const reg = await navigator.serviceWorker.getRegistration('/');
+      await (await reg?.pushManager?.getSubscription())?.unsubscribe();
+    }
   } catch { /* no crítico */ }
 }
 
-/** Actualiza preferencias de tipos de aviso */
+/** Al cerrar sesión: este navegador deja de recibir avisos de la cuenta que se cierra. No bloquea más de 3 s. */
+export async function desactivarPushDeEsteDispositivo() {
+  try {
+    const endpoint = await endpointActual();
+    if (!endpoint) return;
+    await Promise.race([
+      supabase.rpc('desactivar_push_endpoint', { p_endpoint: endpoint }),
+      new Promise(resolve => setTimeout(resolve, 3000))
+    ]);
+  } catch { /* el cierre de sesión nunca debe fallar por esto */ }
+}
+
 export async function guardarPreferenciasPush(id, preferencias) {
-  const { error } = await supabase
-    .from('push_subscriptions')
-    .update({ preferencias, updated_at: new Date().toISOString() })
-    .eq('id', id);
+  const limpias = Object.fromEntries(PREFERENCIAS_PUSH.map(k => [k, preferencias?.[k] !== false]));
+  const { error } = await supabase.from('push_subscriptions').update({ preferencias: limpias, updated_at: new Date().toISOString() }).eq('id', id);
   if (error) throw error;
 }
 
-/** Placeholder para cuando exista la app nativa (FCM) */
-export async function registrarTokenFCM({ token, plataforma, dispositivo, institucionId }) {
-  if (!token || !['android', 'ios'].includes(plataforma)) {
-    throw new Error('Token FCM o plataforma inválidos.');
-  }
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error('Debes iniciar sesión.');
-
-  const fila = {
-    usuario_id: user.id,
-    institucion_id: institucionId || null,
-    plataforma,
-    fcm_token: token,
-    dispositivo: dispositivo || plataforma,
-    activo: true,
-    ultimo_uso: new Date().toISOString(),
-    updated_at: new Date().toISOString()
-  };
-
-  // Upsert por token
-  const { data: existente } = await supabase
-    .from('push_subscriptions')
-    .select('id')
-    .eq('fcm_token', token)
-    .maybeSingle();
-
-  if (existente?.id) {
-    await supabase.from('push_subscriptions').update(fila).eq('id', existente.id);
-  } else {
-    await supabase.from('push_subscriptions').insert(fila);
-  }
-  return { ok: true };
-}
+/** Envía una notificación de prueba a los dispositivos del propio usuario. */
+export function enviarPruebaPush() { return conSesion('/push/prueba', { method: 'POST' }); }

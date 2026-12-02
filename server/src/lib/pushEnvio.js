@@ -1,204 +1,160 @@
 /**
- * SIGEE · Motor de envío Push (Web Push + FCM)
- * - Web: usa la librería `web-push` con claves VAPID
- * - FCM: listo para Firebase Admin cuando exista la app nativa
+ * SIGEE · Motor de envío de notificaciones Push (Web Push con VAPID).
  *
- * Variables de entorno (Railway):
- *   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT
- *   (opcionales FCM) FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, FIREBASE_PRIVATE_KEY
+ * Variables de entorno (Railway): VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY y, recomendado, VAPID_SUBJECT (mailto:…).
+ *
+ * Reglas de este motor:
+ *  - Solo se desactiva una suscripción cuando el servicio push responde 404 o 410 (dispositivo dado de baja).
+ *    Cualquier otro error (red, 5xx, claves mal configuradas) NO desactiva a nadie.
+ *  - Las respuestas devuelven solo conteos y motivos agregados: nunca ids de usuarios ni errores crudos,
+ *    porque el resultado se devuelve al navegador del docente que guarda la asistencia.
+ *  - Los envíos se hacen en tandas pequeñas con tiempo máximo, para no frenar el guardado de la asistencia.
  */
 import { supabase } from './supabase.js';
 
-const PREF_DEFAULT = {
-  clases_sin_registro: true,
-  faltas_atrasos: true,
-  comunicados_importantes: true,
-  oficios_accion: true,
-  resumen_diario: false
-};
+export const PREF_DEFAULT = { faltas_atrasos: true };
+export const TTL_SEGUNDOS = 24 * 60 * 60;   // un aviso de asistencia caduca a las 24 h si el dispositivo está apagado
+export const TIMEOUT_MS = 8000;
+export const TANDA = 8;
 
 export function pushWebConfigurado() {
   return Boolean(process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY);
 }
 
-export function pushFcmConfigurado() {
-  return Boolean(
-    process.env.FIREBASE_PROJECT_ID &&
-    process.env.FIREBASE_CLIENT_EMAIL &&
-    process.env.FIREBASE_PRIVATE_KEY
-  );
+/** Solo rutas internas del sitio («/mi-asistencia»); cualquier otra cosa vuelve a «/». */
+export function urlInterna(url) {
+  const u = String(url || '/');
+  return /^\/(?!\/)/.test(u) && !/[\r\n\\]/.test(u) ? u.slice(0, 300) : '/';
 }
 
-let webPushMod = null;
+/** El servicio push avisa de que el dispositivo ya no existe con 404 o 410. */
+export function debeDesactivar(err) {
+  const c = Number(err?.statusCode);
+  return c === 404 || c === 410;
+}
+
+export function quiereAviso(preferencias, clave) {
+  if (!clave) return true;
+  return { ...PREF_DEFAULT, ...(preferencias || {}) }[clave] !== false;
+}
+
+export function construirMensaje({ titulo, cuerpo, url, tag }) {
+  return JSON.stringify({
+    titulo: String(titulo || 'SIGEE').slice(0, 120),
+    cuerpo: String(cuerpo || '').slice(0, 300),
+    url: urlInterna(url),
+    tag: String(tag || 'sigee').slice(0, 100),
+    icon: '/icons/icon-192.png',
+    badge: '/icons/badge-96.png'
+  });
+}
+
+let webPush = null;
 async function getWebPush() {
-  if (webPushMod) return webPushMod;
+  if (webPush) return webPush;
   try {
-    webPushMod = await import('web-push');
-    webPushMod.setVapidDetails(
-      process.env.VAPID_SUBJECT || 'mailto:soporte@sigee.local',
-      process.env.VAPID_PUBLIC_KEY,
-      process.env.VAPID_PRIVATE_KEY
-    );
-    return webPushMod;
+    const mod = await import('web-push');
+    const wp = mod.default || mod;            // web-push es CommonJS: la API vive en .default
+    wp.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:soporte@sigee.local', process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY);
+    webPush = wp;                             // solo se guarda si la configuración fue válida
+    return wp;
   } catch (e) {
-    console.warn('[pushEnvio] web-push no disponible:', e.message);
+    console.warn('[pushEnvio] web-push no disponible o claves VAPID inválidas:', e.message);
     return null;
   }
 }
 
 /**
- * Envía un push a una lista de usuario_id (auth.users).
- * Respeta preferencias de cada suscripción.
- *
+ * Envía un push a una lista de usuario_id.
  * @param {string[]} usuarioIds
- * @param {{ titulo: string, cuerpo: string, url?: string, tag?: string, preferencia?: string }}
- *   preferencia: clave en preferencias (ej. 'faltas_atrasos'). Si no se indica, se envía a todos.
- * @returns {{ enviados: number, fallidos: number, omitidos: number, detalle: object[] }}
+ * @param {{ titulo: string, cuerpo: string, url?: string, tag?: string, preferencia?: string }} payload
+ * @param {{ db?: object, wp?: object }} deps  (inyectables para pruebas)
+ * @returns {{ enviados: number, fallidos: number, omitidos: number, motivos: Record<string, number> }}
  */
-export async function enviarPushAUsuarios(usuarioIds, payload) {
-  const resultado = { enviados: 0, fallidos: 0, omitidos: 0, detalle: [] };
+export async function enviarPushAUsuarios(usuarioIds, payload, deps = {}) {
+  const db = deps.db || supabase;
+  const r = { enviados: 0, fallidos: 0, omitidos: 0, motivos: {} };
+  const omitir = (motivo, n = 1) => { r.omitidos += n; r.motivos[motivo] = (r.motivos[motivo] || 0) + n; };
   const ids = [...new Set((usuarioIds || []).filter(Boolean))];
-  if (!ids.length) return resultado;
+  if (!ids.length) return r;
 
-  const titulo = String(payload?.titulo || 'SIGEE').slice(0, 120);
-  const cuerpo = String(payload?.cuerpo || '').slice(0, 300);
-  const url = payload?.url || '/';
-  const tag = payload?.tag || 'sigee';
-  const prefKey = payload?.preferencia || null;
-
-  const { data: subs, error } = await supabase
+  const { data: subs, error } = await db
     .from('push_subscriptions')
-    .select('id, usuario_id, plataforma, endpoint, p256dh, auth, fcm_token, preferencias')
+    .select('id, usuario_id, plataforma, endpoint, p256dh, auth_key, preferencias')
     .in('usuario_id', ids)
     .eq('activo', true);
+  if (error) { console.warn('[pushEnvio] no se pudieron leer suscripciones:', error.message); omitir('No se pudo leer las suscripciones', ids.length); return r; }
+  if (!subs?.length) { omitir('Sin dispositivos con notificaciones activas', ids.length); return r; }
 
-  if (error) {
-    console.warn('[pushEnvio] no se pudieron leer suscripciones:', error.message);
-    resultado.omitidos = ids.length;
-    resultado.detalle.push({ motivo: error.message });
-    return resultado;
+  const destinos = [];
+  for (const s of subs) {
+    if (!quiereAviso(s.preferencias, payload?.preferencia)) { omitir('El usuario desactivó este tipo de aviso'); continue; }
+    if (s.plataforma !== 'web' || !s.endpoint || !s.p256dh || !s.auth_key) { omitir('Dispositivo no compatible'); continue; }
+    destinos.push(s);
   }
+  if (!destinos.length) return r;
+  if (!deps.wp && !pushWebConfigurado()) { omitir('Notificaciones push no configuradas en el servidor', destinos.length); return r; }
+  const wp = deps.wp || await getWebPush();
+  if (!wp) { omitir('Motor de notificaciones no disponible', destinos.length); return r; }
 
-  if (!subs?.length) {
-    resultado.omitidos = ids.length;
-    resultado.detalle.push({ motivo: 'Sin suscripciones activas' });
-    return resultado;
+  const mensaje = construirMensaje(payload || {});
+  const ok = [], baja = [];
+  for (let i = 0; i < destinos.length; i += TANDA) {
+    const lote = destinos.slice(i, i + TANDA);
+    const res = await Promise.allSettled(lote.map(s => wp.sendNotification(
+      { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth_key } }, mensaje, { TTL: TTL_SEGUNDOS, urgency: 'normal', timeout: TIMEOUT_MS })));
+    res.forEach((x, k) => {
+      if (x.status === 'fulfilled') { r.enviados++; ok.push(lote[k].id); return; }
+      r.fallidos++;
+      if (debeDesactivar(x.reason)) baja.push(lote[k].id);
+      console.warn('[pushEnvio] fallo de envío (código ' + (x.reason?.statusCode ?? 'sin código') + ')');
+    });
   }
-
-  const mensajeWeb = JSON.stringify({
-    titulo,
-    cuerpo,
-    body: cuerpo,
-    url,
-    tag,
-    icon: '/icon-192.png'
-  });
-
-  for (const sub of subs) {
-    const prefs = { ...PREF_DEFAULT, ...(sub.preferencias || {}) };
-    if (prefKey && prefs[prefKey] === false) {
-      resultado.omitidos++;
-      resultado.detalle.push({ usuario_id: sub.usuario_id, motivo: `Preferencia ${prefKey} desactivada` });
-      continue;
-    }
-
-    try {
-      if (sub.plataforma === 'web' && sub.endpoint && sub.p256dh && sub.auth) {
-        if (!pushWebConfigurado()) {
-          resultado.omitidos++;
-          resultado.detalle.push({ usuario_id: sub.usuario_id, motivo: 'VAPID no configurado' });
-          continue;
-        }
-        const wp = await getWebPush();
-        if (!wp) {
-          resultado.omitidos++;
-          resultado.detalle.push({ usuario_id: sub.usuario_id, motivo: 'Módulo web-push no instalado' });
-          continue;
-        }
-        await wp.sendNotification(
-          { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
-          mensajeWeb
-        );
-        resultado.enviados++;
-        resultado.detalle.push({ usuario_id: sub.usuario_id, plataforma: 'web', ok: true });
-        // Marcar último uso (no bloqueante)
-        supabase
-          .from('push_subscriptions')
-          .update({ ultimo_uso: new Date().toISOString() })
-          .eq('id', sub.id)
-          .then(() => {})
-          .catch(() => {});
-      } else if ((sub.plataforma === 'android' || sub.plataforma === 'ios') && sub.fcm_token) {
-        // FCM: cuando Firebase Admin esté configurado
-        if (!pushFcmConfigurado()) {
-          resultado.omitidos++;
-          resultado.detalle.push({ usuario_id: sub.usuario_id, motivo: 'FCM no configurado aún' });
-          continue;
-        }
-        // Placeholder: integrar firebase-admin aquí
-        // await admin.messaging().send({ token: sub.fcm_token, notification: { title: titulo, body: cuerpo }, data: { url } })
-        resultado.omitidos++;
-        resultado.detalle.push({ usuario_id: sub.usuario_id, motivo: 'FCM Admin pendiente de cablear' });
-      } else {
-        resultado.omitidos++;
-        resultado.detalle.push({ usuario_id: sub.usuario_id, motivo: 'Suscripción incompleta' });
-      }
-    } catch (err) {
-      const msg = err?.message || String(err);
-      // Suscripción expirada o inválida → desactivar
-      if (/410|404|gone|unsubscribed|invalid/i.test(msg)) {
-        await supabase
-          .from('push_subscriptions')
-          .update({ activo: false, updated_at: new Date().toISOString() })
-          .eq('id', sub.id);
-      }
-      resultado.fallidos++;
-      resultado.detalle.push({ usuario_id: sub.usuario_id, ok: false, error: msg });
-      console.warn('[pushEnvio] fallo', sub.usuario_id, msg);
-    }
-  }
-
-  return resultado;
+  const ahora = new Date().toISOString();
+  try {
+    if (ok.length) await db.from('push_subscriptions').update({ ultimo_uso: ahora }).in('id', ok);
+    if (baja.length) await db.from('push_subscriptions').update({ activo: false, updated_at: ahora }).in('id', baja);
+  } catch (e) { console.warn('[pushEnvio] no se pudo actualizar el estado de las suscripciones:', e?.message || e); }
+  return r;
 }
 
 /**
- * Resuelve usuario_id de representantes a partir de estudiante_ids.
- * Intenta: representantes.usuario_id, o perfiles/usuarios con el mismo email.
+ * Para cada estudiante, los usuarios (profiles.id) de sus representantes. Devuelve Map(estudiante_id -> [profile_id]).
+ * Vínculo oficial: representantes.profile_id. Respaldo: representantes SIN cuenta enlazada se buscan por correo,
+ * solo entre perfiles con rol «padre» de la MISMA institución.
  */
-export async function usuariosDeRepresentantes(estudianteIds) {
+export async function usuariosPorEstudiante(estudianteIds, db = supabase) {
+  const mapa = new Map();
   const ids = [...new Set((estudianteIds || []).filter(Boolean))];
-  if (!ids.length) return [];
-
-  const { data: vinc } = await supabase
+  if (!ids.length) return mapa;
+  const { data: vinc, error } = await db
     .from('representantes_estudiantes')
-    .select('estudiante_id, representantes(id, email, usuario_id)')
+    .select('estudiante_id, representantes(id, institucion_id, profile_id, email, activo)')
     .in('estudiante_id', ids);
+  if (error) { console.warn('[pushEnvio] no se pudieron leer los representantes:', error.message); return mapa; }
 
-  const userIds = new Set();
-  const emails = new Set();
-
+  const agregar = (est, uid) => { if (!mapa.has(est)) mapa.set(est, new Set()); mapa.get(est).add(uid); };
+  const sinCuenta = [];
   for (const v of vinc || []) {
-    const r = v.representantes;
-    if (!r) continue;
-    if (r.usuario_id) userIds.add(r.usuario_id);
-    const em = String(r.email || '').trim().toLowerCase();
-    if (em) emails.add(em);
+    const rep = v.representantes;
+    if (!rep || rep.activo === false) continue;
+    if (rep.profile_id) agregar(v.estudiante_id, rep.profile_id);
+    else if (rep.email && rep.institucion_id) sinCuenta.push({ est: v.estudiante_id, email: String(rep.email).trim().toLowerCase(), inst: rep.institucion_id });
   }
-
-  // Buscar perfiles/usuarios por email si no hay usuario_id directo
-  if (emails.size) {
-    try {
-      const { data: perfiles } = await supabase
-        .from('perfiles')
-        .select('id, email')
-        .in('email', [...emails]);
-      for (const p of perfiles || []) {
-        if (p.id) userIds.add(p.id);
-      }
-    } catch {
-      // Si la columna email no existe en perfiles, no es crítico
+  if (sinCuenta.length) {
+    const { data: perfiles, error: e2 } = await db
+      .from('profiles').select('id, email, institucion_id').eq('rol', 'padre').in('email', [...new Set(sinCuenta.map(x => x.email))]);
+    if (e2) console.warn('[pushEnvio] no se pudo buscar cuentas por correo:', e2.message);
+    for (const p of perfiles || []) {
+      const email = String(p.email || '').trim().toLowerCase();
+      for (const x of sinCuenta) if (x.email === email && x.inst === p.institucion_id) agregar(x.est, p.id);
     }
   }
+  return new Map([...mapa].map(([est, set]) => [est, [...set]]));
+}
 
-  return [...userIds];
+/** Lista plana de usuarios de los representantes (sin distinguir de qué estudiante). */
+export async function usuariosDeRepresentantes(estudianteIds, db = supabase) {
+  const m = await usuariosPorEstudiante(estudianteIds, db);
+  return [...new Set([...m.values()].flat())];
 }

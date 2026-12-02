@@ -1,0 +1,16 @@
+{
+  "name": "SIGEE — Sistema de Gestión Educativa",
+  "short_name": "SIGEE",
+  "description": "Sistema de Gestión Educativa · Zona 7 El Oro",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f6f8fc",
+  "theme_color": "#0891b2",
+  "lang": "es",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

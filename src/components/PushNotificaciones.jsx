@@ -3,18 +3,18 @@ import { useSession } from '../lib/SessionContext.jsx';
 import {
   pushSoportado,
   permisoActual,
+  requiereInstalarEnIOS,
   activarPushWeb,
+  endpointActual,
   listarMisSuscripciones,
   revocarSuscripcion,
-  guardarPreferenciasPush
+  guardarPreferenciasPush,
+  enviarPruebaPush
 } from '../lib/push.js';
 
+// Solo los avisos que el servidor envía hoy. Se irán agregando a medida que existan.
 const PREFS = [
-  { key: 'clases_sin_registro', label: 'Clases sin registro de asistencia', desc: 'Cuando hay clases del horario sin tomar asistencia' },
-  { key: 'faltas_atrasos', label: 'Faltas y atrasos', desc: 'Avisos de inasistencia o atraso de estudiantes' },
-  { key: 'comunicados_importantes', label: 'Comunicados importantes y urgentes', desc: 'Solo prioridad alta o urgente' },
-  { key: 'oficios_accion', label: 'Oficios que requieren tu acción', desc: 'Cuando un trámite llega a tu cargo' },
-  { key: 'resumen_diario', label: 'Resumen diario de asistencia', desc: 'Resumen al final de la jornada (también por correo)' }
+  { key: 'faltas_atrasos', label: 'Faltas y atrasos de mis estudiantes', desc: 'Un aviso cuando se registra una falta o un atraso' }
 ];
 
 function iconoPlataforma(p) {
@@ -36,7 +36,10 @@ function tiempoRelativo(iso) {
 }
 
 export default function PushNotificaciones() {
-  const { institucion } = useSession();
+  const { profile } = useSession();
+  const aplica = profile?.rol === 'padre' || profile?.rolDb === 'super_admin';   // por ahora los avisos push son para representantes
+  const [miEndpoint, setMiEndpoint] = useState(null);
+  const [probando, setProbando] = useState(false);
   const [cargando, setCargando] = useState(true);
   const [lista, setLista] = useState([]);
   const [error, setError] = useState('');
@@ -52,8 +55,9 @@ export default function PushNotificaciones() {
   const cargar = useCallback(async () => {
     setError('');
     try {
-      const data = await listarMisSuscripciones();
+      const [data, ep] = await Promise.all([listarMisSuscripciones(), endpointActual()]);
       setLista(data);
+      setMiEndpoint(ep);
       // Preferencias del dispositivo más reciente como base
       if (data[0]?.preferencias) setPrefsLocal(data[0].preferencias);
     } catch (e) {
@@ -72,7 +76,7 @@ export default function PushNotificaciones() {
   const activar = async () => {
     setActivando(true);
     setError('');
-    const r = await activarPushWeb({ institucionId: institucion?.id });
+    const r = await activarPushWeb();
     setActivando(false);
     if (r.ok) {
       setToast({ ok: true, msg: r.mensaje });
@@ -82,12 +86,25 @@ export default function PushNotificaciones() {
     }
   };
 
-  const revocar = async (id) => {
+  const probar = async () => {
+    setProbando(true);
+    setError('');
+    try {
+      await enviarPruebaPush();
+      setToast({ ok: true, msg: 'Prueba enviada: debería llegarte en unos segundos.' });
+    } catch (e) {
+      setError(e.message);
+    }
+    setProbando(false);
+  };
+
+  const revocar = async (id, endpoint) => {
     setRevocando(id);
     try {
-      await revocarSuscripcion(id);
+      await revocarSuscripcion(id, endpoint);
       setToast({ ok: true, msg: 'Dispositivo desactivado.' });
       setLista(prev => prev.filter(x => x.id !== id));
+      if (endpoint && endpoint === miEndpoint) setMiEndpoint(null);
     } catch (e) {
       setError(e.message);
     }
@@ -95,7 +112,7 @@ export default function PushNotificaciones() {
   };
 
   const togglePref = (key) => {
-    setPrefsLocal(p => ({ ...p, [key]: !p[key] }));
+    setPrefsLocal(p => ({ ...p, [key]: p[key] === false }));   // por defecto todo está activado
   };
 
   const guardarPrefs = async () => {
@@ -111,7 +128,21 @@ export default function PushNotificaciones() {
     setGuardandoPrefs(false);
   };
 
-  const esteDispositivo = lista.find(s => s.plataforma === 'web');
+  const esteDispositivo = miEndpoint ? lista.find(s => s.endpoint === miEndpoint) : null;   // la fila de ESTE navegador, no cualquiera
+
+  if (!aplica) {
+    return (
+      <div className="push-panel">
+        <div className="push-estado neutro">
+          <span className="ti ti-bell push-estado-icon" />
+          <div>
+            <strong>Notificaciones en el celular</strong>
+            <p>Por ahora este servicio avisa a los representantes de las faltas y atrasos de sus estudiantes. Más avisos llegarán pronto.</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="push-panel">
@@ -138,7 +169,15 @@ export default function PushNotificaciones() {
 
       {/* Estado / Activación */}
       <div className="push-card">
-        {!soportado ? (
+        {requiereInstalarEnIOS() ? (
+          <div className="push-estado warn">
+            <span className="ti ti-device-mobile push-estado-icon" />
+            <div>
+              <strong>Instala SIGEE para recibir notificaciones</strong>
+              <p>En iPhone o iPad: toca Compartir y luego «Añadir a pantalla de inicio». Después abre SIGEE desde ese ícono y activa las notificaciones aquí.</p>
+            </div>
+          </div>
+        ) : !soportado ? (
           <div className="push-estado neutro">
             <span className="ti ti-device-desktop-off push-estado-icon" />
             <div>
@@ -164,10 +203,13 @@ export default function PushNotificaciones() {
               <strong>Activas en este dispositivo</strong>
               <p>{esteDispositivo.dispositivo || 'Navegador'} · Última actividad {tiempoRelativo(esteDispositivo.ultimo_uso)}</p>
             </div>
+            <button className="btn btn-primary btn-sm" disabled={probando} onClick={probar}>
+              {probando ? 'Enviando…' : 'Enviar prueba'}
+            </button>
             <button
               className="btn btn-secondary btn-sm"
               disabled={revocando === esteDispositivo.id}
-              onClick={() => revocar(esteDispositivo.id)}
+              onClick={() => revocar(esteDispositivo.id, esteDispositivo.endpoint)}
             >
               {revocando === esteDispositivo.id ? 'Desactivando…' : 'Desactivar aquí'}
             </button>
@@ -177,7 +219,7 @@ export default function PushNotificaciones() {
             <span className="ti ti-bell push-estado-icon" />
             <div style={{ flex: 1 }}>
               <strong>Aún no activadas en este dispositivo</strong>
-              <p>Te avisaremos de faltas, clases pendientes y comunicados urgentes.</p>
+              <p>Te avisaremos cuando se registre una falta o un atraso de tus estudiantes.</p>
             </div>
             <button className="btn btn-primary" disabled={activando} onClick={activar}>
               {activando ? 'Activando…' : 'Activar notificaciones'}
@@ -217,7 +259,7 @@ export default function PushNotificaciones() {
                 <button
                   className="btn btn-ghost btn-sm"
                   disabled={revocando === s.id}
-                  onClick={() => revocar(s.id)}
+                  onClick={() => revocar(s.id, s.endpoint)}
                   title="Revocar este dispositivo"
                 >
                   {revocando === s.id ? '…' : 'Revocar'}
@@ -236,7 +278,7 @@ export default function PushNotificaciones() {
             <label key={p.key} className="push-pref">
               <input
                 type="checkbox"
-                checked={!!prefsLocal[p.key]}
+                checked={prefsLocal[p.key] !== false}
                 onChange={() => togglePref(p.key)}
               />
               <div>
@@ -261,8 +303,8 @@ export default function PushNotificaciones() {
       </div>
 
       <p className="push-foot">
-        Las notificaciones push complementan la bandeja interna de SIGEE.
-        Puedes usar solo el navegador o también la app nativa cuando esté disponible.
+        Las notificaciones push complementan la bandeja interna de SIGEE. Si compartes este equipo con otras personas,
+        se desactivan solas al cerrar sesión.
       </p>
     </div>
   );

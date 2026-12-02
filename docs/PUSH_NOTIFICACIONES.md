@@ -1,109 +1,36 @@
-# Notificaciones Push unificadas (Web + FCM)
+# Notificaciones push de SIGEE (Web Push)
 
-**Rama:** `feature/push-notifications`  
-**Fecha:** 30 nov 2026
+Versión revisada del 1 dic 2026. Hoy envía **avisos de falta y atraso a los representantes**, un aviso por estudiante y solo a sus
+propios representantes. Los demás avisos (clases sin registro, comunicados, oficios, resumen diario) **aún no existen**.
+FCM (app nativa) no está implementado: la tabla lo prevé, pero no hay envío ni app.
 
-## Qué incluye
+## Cómo funciona
+1. El representante abre **Configuración** (o Mi ficha) → **Activar notificaciones** y acepta el permiso del navegador.
+2. El navegador pide la clave pública al servidor (`GET /push/estado`), se suscribe y se registra con `registrar_push_web()`.
+   Si ese dispositivo estaba a nombre de otra persona (equipo compartido), pasa a nombre de quien inició sesión.
+3. Cuando un docente guarda asistencia con una falta o un atraso **que cambió** respecto al guardado anterior, el servidor
+   envía el push a los representantes de ese estudiante (vínculo `representantes.profile_id`; respaldo por correo solo dentro
+   del mismo plantel y con rol padre). En colegios de demostración no se envía nada.
+4. Al **cerrar sesión**, el navegador deja de recibir avisos de esa cuenta.
 
-| Archivo | Rol |
-|---------|-----|
-| `supabase/sql/2026-11-30_push_subscriptions.sql` | Tabla + RLS |
-| `public/sw.js` | Service Worker (Web Push) |
-| `src/lib/push.js` | Cliente: activar, listar, revocar, preferencias, stub FCM |
-| `src/components/PushNotificaciones.jsx` | UI/UX de configuración |
+## Puesta en marcha
+1. **SQL** (una vez): `supabase/sql/2026-12-01_push_subscriptions.sql`. Es idempotente.
+2. **Claves VAPID** (una vez): `npx web-push generate-vapid-keys`.
+3. **Railway (servicio sigee-backend)**: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (solo aquí, nunca en el frontend) y
+   `VAPID_SUBJECT` (`mailto:` o `https://`). Después, redeploy (Railway no despliega solo).
+4. **Frontend**: no hace falta ninguna variable. La clave pública la entrega el servidor.
 
-## Despliegue
+## Prueba
+1. Entrar como representante **con cuenta vinculada** en un plantel que **no sea de demostración** → Configuración → Activar → **Enviar prueba**.
+2. Un docente marca AUSENTE o ATRASO a un hijo de ese representante y guarda.
+3. Debe llegar el push (si activó), el correo (si tiene email) y la notificación interna a inspección/administración.
+4. Volver a guardar lo mismo **no** debe repetir el push.
 
-### 1. SQL en Supabase
-Ejecutar en el SQL Editor:
-```
-supabase/sql/2026-11-30_push_subscriptions.sql
-```
+## iPhone / iPad
+Las notificaciones web solo funcionan con SIGEE instalado en la pantalla de inicio (Compartir → Añadir a pantalla de inicio)
+y abierto desde ese ícono. La pantalla de Configuración lo indica.
 
-### 2. Claves VAPID (Web Push)
-Generar un par de claves (una sola vez):
-```bash
-npx web-push generate-vapid-keys
-```
-- **Pública** → variable de entorno frontend: `VITE_VAPID_PUBLIC_KEY`
-- **Privada** → solo en el servidor (Railway): `VAPID_PRIVATE_KEY`
-- `VAPID_SUBJECT` → `mailto:tu@correo.com` (contacto)
-
-### 3. Integrar la UI
-En la página de **Configuración** o **Mi Perfil**, importar y montar:
-```jsx
-import PushNotificaciones from '../components/PushNotificaciones.jsx';
-// ...
-<PushNotificaciones />
-```
-
-### 4. Estilos
-Añadir al final de `src/styles.css` (o el CSS global) las clases `.push-*`  
-(ver bloque recomendado al final de este documento).
-
-### 5. Envío desde el servidor (siguiente paso)
-Crear `server/src/lib/pushEnvio.js` que:
-- Lea suscripciones activas del usuario
-- Si `plataforma = web` → use `web-push` con VAPID
-- Si `plataforma = android|ios` → use Firebase Admin SDK (FCM)
-- Se invoque desde el mismo lugar donde se insertan notificaciones importantes
-
-## FCM (app nativa)
-Cuando exista la app (Capacitor / React Native / Flutter):
-1. Configurar proyecto Firebase y descargar `google-services.json` / `GoogleService-Info.plist`
-2. En la app, obtener el token FCM y llamar a `registrarTokenFCM()` de `src/lib/push.js`
-3. En el servidor, inicializar Firebase Admin y enviar con el token
-
-No es obligatorio instalar la app: quien solo use el navegador recibe Web Push.
-
-## Preferencias por tipo
-Cada suscripción guarda un JSON `preferencias`:
-- `clases_sin_registro`
-- `faltas_atrasos`
-- `comunicados_importantes`
-- `oficios_accion`
-- `resumen_diario`
-
-El motor de envío debe respetar estas banderas.
-
-## CSS recomendado (UI/UX Pro)
-
-```css
-.push-panel { max-width: 640px; }
-.push-header { margin-bottom: 16px; }
-.push-title { margin: 0 0 4px; font-size: 18px; font-weight: 800; }
-.push-sub { margin: 0; font-size: 13px; color: var(--slate); }
-.push-card { background: var(--card, #fff); border: 1px solid var(--line, #e2e8f0); border-radius: 12px; padding: 14px 16px; margin-bottom: 18px; }
-.push-estado { display: flex; align-items: flex-start; gap: 12px; }
-.push-estado-icon { font-size: 22px; margin-top: 2px; }
-.push-estado.ok .push-estado-icon { color: var(--green, #059669); }
-.push-estado.warn .push-estado-icon { color: var(--amber, #d97706); }
-.push-estado strong { display: block; font-size: 14px; }
-.push-estado p { margin: 2px 0 0; font-size: 12.5px; color: var(--slate); }
-.push-section { margin-bottom: 20px; }
-.push-section-title { font-size: 13px; font-weight: 700; margin: 0 0 10px; color: var(--ink); }
-.push-devices { list-style: none; padding: 0; margin: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-.push-device { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
-.push-device:last-child { border-bottom: none; }
-.push-device-icon { font-size: 20px; color: var(--brand2, #0f766e); }
-.push-device-info { flex: 1; min-width: 0; }
-.push-device-name { font-size: 13.5px; font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.push-device-meta { font-size: 12px; color: var(--slate); }
-.push-badge { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; padding: 2px 7px; border-radius: 20px; background: var(--brand2L, #ccfbf1); color: var(--brand2, #0f766e); }
-.push-badge.app { background: #e0e7ff; color: #4338ca; }
-.push-prefs { display: flex; flex-direction: column; gap: 8px; }
-.push-pref { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); cursor: pointer; }
-.push-pref:hover { background: var(--page, #f8fafc); }
-.push-pref input { margin-top: 3px; }
-.push-pref-label { font-size: 13.5px; font-weight: 600; }
-.push-pref-desc { font-size: 12px; color: var(--slate); }
-.push-prefs-actions { margin-top: 12px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.push-empty { text-align: center; padding: 20px; color: var(--slate); font-size: 13px; }
-.push-empty .ti { font-size: 28px; display: block; margin-bottom: 6px; opacity: 0.5; }
-.push-muted { font-size: 12.5px; color: var(--slate); }
-.push-toast { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 8px; margin-bottom: 12px; font-size: 13px; }
-.push-toast.ok { background: #ecfdf5; color: #065f46; }
-.push-toast.err, .push-alert.err { background: #fef2f2; color: #991b1b; }
-.push-alert { display: flex; gap: 8px; align-items: center; padding: 10px 12px; border-radius: 8px; margin-bottom: 12px; font-size: 13px; }
-.push-foot { font-size: 12px; color: var(--slate); margin-top: 8px; }
-```
+## Límites conocidos
+- Un representante sin cuenta vinculada (`profile_id` vacío y sin cuenta con su correo) no recibe push.
+- Si el navegador renueva la suscripción por su cuenta, hay que volver a pulsar «Activar».
+- El texto del push incluye el nombre del estudiante (se ve en la pantalla de bloqueo del celular).

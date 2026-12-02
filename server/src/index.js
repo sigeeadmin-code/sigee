@@ -8,6 +8,7 @@ import { correosRouter } from './routes/correos.js';
 import { demoRouter } from './routes/demo.js';
 import { hubRouter } from './routes/hub.js';
 import { reportesRouter } from './routes/reportes.js';
+import { pushRouter } from './routes/push.js';
 import { requireAuth, requireRole } from './lib/auth.js';
 import { crearContador, registrarPeticion, serieHoraria, leerRecursos } from './lib/metricas.js';
 import { crearVigilante } from './lib/seguridad.js';
@@ -51,6 +52,9 @@ app.use(['/asistencia', '/calendario', '/calificaciones', '/reportes'], rateLimi
 // Correos: tope aparte y más bajo (cada petición envía un correo real).
 app.use('/correos', rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false, message: { error: 'Demasiados envíos seguidos. Espera un momento.' } }));
 
+// Push: tope bajo por IP (la prueba envía notificaciones reales al dispositivo).
+app.use('/push', rateLimit({ windowMs: 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false, message: { error: 'Demasiadas peticiones seguidas. Espera un momento.' } }));
+
 // Solicitud pública de demo: tope bajo por IP (el formulario es abierto, sin sesión).
 app.use('/demo', rateLimit({ windowMs: 10 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false, message: { error: 'Demasiados intentos seguidos. Espera unos minutos.' } }));
 
@@ -71,6 +75,7 @@ app.use('/calendario', calendarioRouter);
 app.use('/asistencia', asistenciaRouter);
 app.use('/calificaciones', calificacionesRouter);
 app.use('/correos', correosRouter);
+app.use('/push', pushRouter);
 app.use('/demo', demoRouter);
 app.use('/reportes', reportesRouter);
 app.use('/hub', rateLimit({ windowMs: 10 * 60 * 1000, limit: 60, standardHeaders: true, legacyHeaders: false, message: { error: 'Demasiados intentos seguidos. Espera unos minutos.' } }));

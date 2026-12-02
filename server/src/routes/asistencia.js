@@ -62,6 +62,12 @@ asistenciaRouter.post('/', requireAuth, async (req, res) => {
     observacion: r.observacion || null, registrado_por: req.profile.id
   }));
 
+  // Estados anteriores de esta clase y fecha: sirven para no repetir el push cuando se vuelve a guardar lo mismo.
+  const { data: previos } = await supabase
+    .from('asistencia').select('estudiante_id, estado')
+    .eq('docente_materia_id', docente_materia_id).eq('fecha', fecha).in('estudiante_id', filas.map(f => f.estudiante_id));
+  const estadosPrevios = Object.fromEntries((previos || []).map(p => [p.estudiante_id, p.estado]));
+
   const { data, error } = await supabase
     .from('asistencia')
     .upsert(filas, { onConflict: 'estudiante_id,docente_materia_id,fecha' })
@@ -77,7 +83,8 @@ asistenciaRouter.post('/', requireAuth, async (req, res) => {
       docenteMateriaId: docente_materia_id,
       fecha,
       registrosGuardados: data,
-      registradoPor: req.profile.id
+      registradoPor: req.profile.id,
+      estadosPrevios
     });
   } catch (err) {
     console.error('[asistencia] error en notificaciones:', err?.message || err);

@@ -5,7 +5,7 @@
 import { supabase } from './supabase.js';
 import { correoConfigurado, enviarCorreo, correoValido } from './correo.js';
 import { estadoDemoInstitucion } from './demo.js';
-import { enviarPushAUsuarios, usuariosDeRepresentantes } from './pushEnvio.js';
+import { enviarPushAUsuarios, usuariosPorEstudiante } from './pushEnvio.js';
 
 const ESTADOS_AVISO = new Set(['ausente', 'atraso']);
 
@@ -53,10 +53,10 @@ export function plantillaAvisoAsistencia({ estudianteNombre, curso, materia, doc
 
 function escapeHtml(s) {
   return String(s || '')
-    .replace(/&/g, '&')
-    .replace(/</g, '<')
-    .replace(/>/g, '>')
-    .replace(/"/g, '"');
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
 async function crearNotificacionInApp({ institucionId, fecha, cursoNombre, materiaNombre, docenteNombre, novedades, estById, registradoPor }) {
@@ -117,40 +117,36 @@ async function crearNotificacionInApp({ institucionId, fecha, cursoNombre, mater
 
 async function enviarPushRepresentantes({ novedades, estById, cursoNombre, materiaNombre, fecha }) {
   const estudianteIds = [...new Set(novedades.map(r => r.estudiante_id))];
-  const userIds = await usuariosDeRepresentantes(estudianteIds);
-  if (!userIds.length) {
-    return { enviados: 0, fallidos: 0, omitidos: 0, detalle: [{ motivo: 'Representantes sin usuario/push' }] };
-  }
-
-  if (novedades.length === 1) {
-    const reg = novedades[0];
+  const porEstudiante = await usuariosPorEstudiante(estudianteIds);
+  const total = { enviados: 0, fallidos: 0, omitidos: 0, motivos: {} };
+  const sumar = (r) => {
+    total.enviados += r.enviados; total.fallidos += r.fallidos; total.omitidos += r.omitidos;
+    for (const [k, n] of Object.entries(r.motivos || {})) total.motivos[k] = (total.motivos[k] || 0) + n;
+  };
+  // Un aviso POR ESTUDIANTE, solo a SUS representantes: nunca se informa a una familia sobre otros estudiantes.
+  const pendientes = [];
+  for (const reg of novedades) {
+    const userIds = porEstudiante.get(reg.estudiante_id) || [];
+    if (!userIds.length) { sumar({ enviados: 0, fallidos: 0, omitidos: 1, motivos: { 'El representante no tiene cuenta vinculada': 1 } }); continue; }
     const est = estById[reg.estudiante_id];
     const nombre = est ? `${est.apellidos || ''} ${est.nombres || ''}`.trim() : 'su representado';
     const tipo = etiquetaEstado(reg.estado);
-    return enviarPushAUsuarios(userIds, {
+    pendientes.push(() => enviarPushAUsuarios(userIds, {
       titulo: `Aviso de ${tipo}`,
       cuerpo: `${nombre}${cursoNombre ? ' (' + cursoNombre + ')' : ''} registró ${tipo}${materiaNombre ? ' en ' + materiaNombre : ''} el ${fechaCorta(fecha)}.`,
-      url: '/justificaciones',
+      url: '/mi-asistencia',
       tag: `asist-${reg.estudiante_id}-${fecha}`,
       preferencia: 'faltas_atrasos'
-    });
+    }));
   }
-
-  const nF = novedades.filter(r => r.estado === 'ausente').length;
-  const nA = novedades.filter(r => r.estado === 'atraso').length;
-  const partes = [];
-  if (nF) partes.push(`${nF} falta${nF === 1 ? '' : 's'}`);
-  if (nA) partes.push(`${nA} atraso${nA === 1 ? '' : 's'}`);
-  return enviarPushAUsuarios(userIds, {
-    titulo: `Asistencia ${fechaCorta(fecha)}`,
-    cuerpo: `${partes.join(' y ')}${cursoNombre ? ' · ' + cursoNombre : ''}${materiaNombre ? ' · ' + materiaNombre : ''}. Abre SIGEE para más detalle.`,
-    url: '/justificaciones',
-    tag: `asist-lote-${fecha}`,
-    preferencia: 'faltas_atrasos'
-  });
+  for (let i = 0; i < pendientes.length; i += 4) {
+    const res = await Promise.all(pendientes.slice(i, i + 4).map(f => f()));
+    res.forEach(sumar);
+  }
+  return total;
 }
 
-export async function notificarFaltasYAtrasos({ institucionId, docenteMateriaId, fecha, registrosGuardados, registradoPor }) {
+export async function notificarFaltasYAtrasos({ institucionId, docenteMateriaId, fecha, registrosGuardados, registradoPor, estadosPrevios }) {
   const resultado = { enviados: 0, fallidos: 0, omitidos: 0, detalle: [], inAppId: null, push: null };
 
   const novedades = (registrosGuardados || []).filter(r => ESTADOS_AVISO.has(r.estado));
@@ -192,16 +188,22 @@ export async function notificarFaltasYAtrasos({ institucionId, docenteMateriaId,
     console.warn('[notificacionesAsistencia] In-App falló:', e?.message || e);
   }
 
-  try {
-    resultado.push = await enviarPushRepresentantes({
-      novedades, estById, cursoNombre, materiaNombre, fecha
-    });
-  } catch (e) {
-    console.warn('[notificacionesAsistencia] Push falló:', e?.message || e);
-    resultado.push = { enviados: 0, fallidos: 0, omitidos: 0, detalle: [{ motivo: e?.message || String(e) }] };
+  // Push a las familias: nunca en demostración, y solo por lo que CAMBIÓ en este guardado
+  // (volver a guardar la misma asistencia no repite el aviso).
+  const esDemo = (await estadoDemoInstitucion(institucionId)).es_demo;
+  if (!esDemo) {
+    try {
+      const nuevas = novedades.filter(r => !estadosPrevios || estadosPrevios[r.estudiante_id] !== r.estado);
+      resultado.push = nuevas.length
+        ? await enviarPushRepresentantes({ novedades: nuevas, estById, cursoNombre, materiaNombre, fecha })
+        : { enviados: 0, fallidos: 0, omitidos: 0, motivos: { 'Sin cambios desde el guardado anterior': nuevas.length } };
+    } catch (e) {
+      console.warn('[notificacionesAsistencia] Push falló:', e?.message || e);
+      resultado.push = { enviados: 0, fallidos: 0, omitidos: 0, motivos: { 'Error interno al enviar push': 1 } };
+    }
   }
 
-  if ((await estadoDemoInstitucion(institucionId)).es_demo) {
+  if (esDemo) {
     resultado.omitidos = novedades.length;
     resultado.detalle.push({ motivo: 'El correo está desactivado en la demostración.' });
     return resultado;
