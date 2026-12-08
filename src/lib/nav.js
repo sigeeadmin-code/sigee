@@ -85,7 +85,7 @@ export const NAV_BY_ROL = {
       { to: '/consulta-horarios', label: 'Consulta de horarios', icon: 'ti ti-calendar-search', soloRolDb: ['admin_plantel', 'supervisor_plantel', 'supervisor_general'] }
     ]},
     { cat: 'Finanzas', items: [
-      { to: '/financiero', label: 'Financiero', icon: 'ti ti-cash', wip: true },
+      { to: '/financiero', label: 'Financiero', icon: 'ti ti-cash' },
       { to: '/licencias', label: 'Licencias y activación', icon: 'ti ti-credit-card' }
     ]},
     { cat: 'Sistema', items: [
@@ -118,6 +118,7 @@ export const NAV_BY_ROL = {
       { to: '/horario', label: 'Horario', icon: 'ti ti-clock' }
     ]},
     { cat: 'Finanzas', items: [
+      { to: '/financiero', label: 'Financiero', icon: 'ti ti-cash', soloRolDb: ['secretario', 'contador_plantel', 'administrativo'] },
       { to: '/licencias', label: 'Licencias y activación', icon: 'ti ti-credit-card', soloRolDb: ['contador_plantel', 'administrativo'] }
     ]},
     { cat: 'Sistema', items: [
