@@ -78,6 +78,7 @@ const Egresados = cargar(() => import('./pages/Egresados.jsx'));
 const BasesCentrales = cargar(() => import('./pages/BasesCentrales.jsx'));
 const ContenidoSitio = cargar(() => import('./pages/ContenidoSitio.jsx'));
 const Financiero = cargar(() => import('./pages/Financiero.jsx'));
+const FinancieroPlantel = cargar(() => import('./pages/FinancieroPlantel.jsx'));
 const AnalisisAsistencia = cargar(() => import('./pages/AnalisisAsistencia.jsx'));
 const AnalisisCalificaciones = cargar(() => import('./pages/AnalisisCalificaciones.jsx'));
 const CursoTutor = cargar(() => import('./pages/CursoTutor.jsx'));
@@ -121,7 +122,6 @@ function Gate() {
   if (loading) return <div className="splash">Cargando SIGEE…</div>;
   if (!profile) return <Login />;
   if (demo?.vencida) return <DemoVencida />;
-  // Hub de Colegio Lumen: pantalla completa, solo para el Super Admin. Un Super Admin que acaba de iniciar sesión llega aquí.
   if (profile.rolDb === 'super_admin') {
     if (pathname === '/hub-colegio-lumen') return <React.Suspense fallback={<div className="splash">Cargando…</div>}><HubColegioLumen /></React.Suspense>;
     if (irAlHub) return <Navigate to="/hub-colegio-lumen" replace />;
@@ -199,5 +199,9 @@ export default function App() {
 
 function FinancieroRuta() {
   const { profile } = useSession();
-  return profile.rolDb === 'super_admin' ? <Financiero /> : <Placeholder title="Financiero" />;
+  // Super Admin: cobro de licencias SIGEE a planteles.
+  // Admin/contador/secretario del plantel: financiero interno (pensiones/rubros).
+  if (profile.rolDb === 'super_admin') return <Financiero />;
+  const plantel = ['admin_plantel', 'supervisor_plantel', 'secretario', 'contador_plantel', 'administrativo'].includes(profile.rolDb);
+  return plantel ? <FinancieroPlantel /> : <Placeholder title="Financiero" />;
 }
