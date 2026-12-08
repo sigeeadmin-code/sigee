@@ -1,50 +1,53 @@
-# Nómina electrónica N1 — migración aditiva SIGEE
+# Nómina electrónica N1 — SIGEE
 
-**Rama:** `feature/crm-familia-y-laboral-b2`  
-**SQL:** `supabase/sql/2026-12-08_nomina_aditiva.sql`  
-**Motor:** `src/lib/nomina/calcularRol.js`
+**Rama:** `feature/crm-familia-y-laboral-b2`
 
-## Qué se tomó de Gemini
+## Archivos
 
-| Idea Gemini | En SIGEE |
-|-------------|----------|
-| `parametros_anuales` (SBU, % IESS) | Igual, semilla 2026 editable |
-| `modelos_contratacion` FIJO / HORA_CATEDRA / HONORARIOS | Igual |
-| Fórmulas base por modelo | Motor `calcularRol` (sin `eval` libre) |
-| Novedades del periodo (días, horas, bonos, anticipos, IR) | `novedades_nomina` |
-| `roles_pago` liquidado | `roles_pago` con `trabajador_id` |
-| Asiento Debe/Haber y exigir cuadrado | `construirAsientoContable` |
-| Archivo bancario excluyendo sin cuenta | `filasArchivoBancario` |
-| `round2` en montos | Sí |
+| Archivo | Rol |
+|---------|-----|
+| `supabase/sql/2026-12-08_nomina_aditiva.sql` | Tablas aditivas |
+| `src/lib/nomina/calcularRol.js` | Motor puro |
+| `src/lib/nomina/dataNomina.js` | Supabase + generar roles |
+| `src/pages/Nomina.jsx` | UI periodo / novedades / roles / asiento / CSV |
+| `tests/calcularRol.test.mjs` | Tests motor |
 
-## Qué se dejó fuera (a propósito)
+## UI (hecha)
 
-| Gemini | Por qué no |
-|--------|------------|
-| `CREATE TABLE docentes` nueva | SIGEE **ya tiene** `docentes`; sería destructivo |
-| Next.js `app/nomina`, Server Actions, `@/` | Stack real: Vite + Express |
-| SSR Supabase service role en page | Cliente + API server propios |
-| Nómina solo atada a `docente_id` | Usa **`trabajadores`** (B2); docente es opcional vía FK |
-| Envío automático a portales IESS/SRI | Fase posterior; solo cálculo + export |
-| Contabilidad formal / plan de cuentas completo | Asiento **interno** de apoyo |
-| UI completa TableroNomina Next | UI en paso siguiente (`/nomina`) |
-| RDEP XML / batch IESS listos | N5/N6 cuando el formato oficial se valide con contador |
+- Selector de periodo (`YYYY-MM`), apertura automática en `periodos_nomina`
+- Métricas: líquido, IESS, roles/pendientes
+- Pestaña **Novedades**: editar días, horas, bonos, anticipos, descuentos
+- Pestaña **Roles**: ingresos, IESS per/pat, descuentos, líquido, estado
+- **Generar / recalcular roles** desde trabajadores B2 + contrato + modelo
+- **CSV banco** (excluye sin cuenta)
+- **Marcar pagados**
+- Pestaña **Asiento**: solo guardar si Debe = Haber
 
-## Dependencia
+## Cableado pendiente (Claude)
 
-Requiere tablas B2: `trabajadores`, `contratos_laborales` (`2026-12-08_crm_laboral_ficha.sql`).
+```jsx
+// App.jsx
+const Nomina = cargar(() => import('./pages/Nomina.jsx'));
+const CrmLaboral = cargar(() => import('./pages/CrmLaboral.jsx'));
+// ...
+<Route path="/nomina" element={<Protegida path="/nomina"><Nomina /></Protegida>} />
+<Route path="/crm-laboral" element={<Protegida path="/crm-laboral"><CrmLaboral /></Protegida>} />
+```
 
-## Despliegue
+```js
+// nav.js — categoría Finanzas (super_admin, admin_plantel, secretario)
+{ to: '/crm-laboral', label: 'Personal / CRM laboral', icon: 'ti ti-id-badge' },
+{ to: '/nomina', label: 'Nómina', icon: 'ti ti-report-money' },
+```
 
-1. Ejecutar en Supabase **primero** B2 ficha laboral (si aún no).  
-2. Ejecutar `2026-12-08_nomina_aditiva.sql`.  
-3. Endurecer RLS (`mi_institucion` / roles contador-admin).  
-4. Cablear ruta `/nomina` + menú (Claude).  
-5. Probar motor con tests unitarios del `calcularRol`.
+Roles sugeridos: `super_admin`, `admin_plantel`, `secretario`, `contador_plantel`.
 
-## Tarea Claude
+## Despliegue SQL
 
-- Aplicar SQL en producción.  
-- RLS estricta.  
-- Página `/nomina`: abrir periodo, cargar novedades, generar roles, marcar pagado, descargar CSV banco, mostrar asiento solo si `cuadrado`.  
-- No implementar declaración IESS/SRI aún.
+1. `2026-12-08_crm_laboral_ficha.sql`
+2. `2026-12-08_nomina_aditiva.sql`
+3. RLS estricta por institución
+
+## Fuera de N1
+
+RDEP, batch IESS, cierre formal de periodo, portal del trabajador.
