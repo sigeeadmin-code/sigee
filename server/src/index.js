@@ -9,6 +9,9 @@ import { demoRouter } from './routes/demo.js';
 import { hubRouter } from './routes/hub.js';
 import { reportesRouter } from './routes/reportes.js';
 import { pushRouter } from './routes/push.js';
+import { nominaRouter } from './routes/nomina.js';
+import { academicoRouter } from './routes/academico.js';
+import { finanzasRouter } from './routes/finanzas.js';
 import { requireAuth, requireRole } from './lib/auth.js';
 import { crearContador, registrarPeticion, serieHoraria, leerRecursos } from './lib/metricas.js';
 import { crearVigilante } from './lib/seguridad.js';
@@ -49,10 +52,16 @@ app.use(['/asistencia', '/calendario', '/calificaciones', '/reportes'], rateLimi
   message: { error: 'Demasiadas peticiones seguidas. Espera un momento y reintenta.' }
 }));
 
+// Nómina: cálculo y cierre son pesados y poco frecuentes: tope bajo.
+app.use('/nomina', rateLimit({ windowMs: 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false, message: { error: 'Demasiadas solicitudes de nómina. Espera un momento.' } }));
+// Cierre de período: pesado (lee y escribe todo el plantel) y poco frecuente: tope bajo.
+app.use('/academico', rateLimit({ windowMs: 60 * 1000, limit: 6, standardHeaders: true, legacyHeaders: false, message: { error: 'Demasiados cierres seguidos. Espera un momento.' } }));
+
 // Correos: tope aparte y más bajo (cada petición envía un correo real).
 app.use('/correos', rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false, message: { error: 'Demasiados envíos seguidos. Espera un momento.' } }));
 
 // Push: tope bajo por IP (la prueba envía notificaciones reales al dispositivo).
+app.use('/finanzas', rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false, message: { error: 'Demasiados envíos seguidos. Espera un momento.' } }));
 app.use('/push', rateLimit({ windowMs: 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false, message: { error: 'Demasiadas peticiones seguidas. Espera un momento.' } }));
 
 // Solicitud pública de demo: tope bajo por IP (el formulario es abierto, sin sesión).
@@ -76,6 +85,9 @@ app.use('/asistencia', asistenciaRouter);
 app.use('/calificaciones', calificacionesRouter);
 app.use('/correos', correosRouter);
 app.use('/push', pushRouter);
+app.use('/nomina', nominaRouter);
+app.use('/academico', academicoRouter);
+app.use('/finanzas', finanzasRouter);
 app.use('/demo', demoRouter);
 app.use('/reportes', reportesRouter);
 app.use('/hub', rateLimit({ windowMs: 10 * 60 * 1000, limit: 60, standardHeaders: true, legacyHeaders: false, message: { error: 'Demasiados intentos seguidos. Espera unos minutos.' } }));
