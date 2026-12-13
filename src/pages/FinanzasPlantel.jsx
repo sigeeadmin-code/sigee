@@ -36,6 +36,8 @@ export default function FinanzasPlantel() {
 
   const cambio = () => { setRefresco(x => x + 1); };
   const cobrarA = (e) => { setAlumno(e); setTab('cobrar'); };
+  const irCronograma = () => setTab('cronograma');
+
   const TABS = [
     ['cartera', 'Cartera'],
     ['cobrar', 'Cobrar'],
@@ -51,13 +53,22 @@ export default function FinanzasPlantel() {
       <div style={{ marginBottom: 12 }}>
         <h2 style={{ margin: 0 }}>Finanzas del plantel</h2>
         <p className="muted" style={{ margin: '2px 0 0' }}>
-          Control de matrículas, pensiones y rubros de {institucion.nombre}. Todo lo que se cobra queda en la contabilidad del colegio.
+          Control de matrículas, pensiones y rubros de {institucion.nombre}. Los estudiantes salen de la matrícula activa; las deudas aparecen cuando generas el cronograma de cuotas.
         </p>
       </div>
       <div className="tabs print-hide">{TABS.map(([k, t]) => (
         <button key={k} type="button" className={'tab ' + (tab === k ? 'on' : '')} onClick={() => setTab(k)}>{t}</button>
       ))}</div>
-      {tab === 'cartera' && <CarteraTab inst={inst} anio={anio} toast={toast} onCobrar={cobrarA} refresco={refresco} />}
+      {tab === 'cartera' && (
+        <CarteraTab
+          inst={inst}
+          anio={anio}
+          toast={toast}
+          onCobrar={cobrarA}
+          onIrCronograma={irCronograma}
+          refresco={refresco}
+        />
+      )}
       {tab === 'cobrar' && <CobrarTab inst={inst} profile={profile} toast={toast} estudianteInicial={alumno} onCambio={cambio} />}
       {tab === 'transferencias' && <TransferenciasTab inst={inst} toast={toast} onCambio={cambio} />}
       {tab === 'cronograma' && <CronogramaTab inst={inst} anio={anio} setAnio={setAnio} toast={toast} onCambio={cambio} />}
