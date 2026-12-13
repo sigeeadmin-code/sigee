@@ -3,13 +3,15 @@ import { useSession } from '../lib/SessionContext.jsx';
 import { anioLectivoActual, fetchReportes } from '../lib/finanzas.js';
 import { useToast } from '../components/finanzas/ui.jsx';
 import CarteraTab from '../components/finanzas/CarteraTab.jsx';
+import CobrarTab from '../components/finanzas/CobrarTab.jsx';
+import TransferenciasTab from '../components/finanzas/TransferenciasTab.jsx';
 import CronogramaTab from '../components/finanzas/CronogramaTab.jsx';
+import RubrosTab from '../components/finanzas/RubrosTab.jsx';
 import RecordatoriosTab from '../components/finanzas/RecordatoriosTab.jsx';
 import ConfigTab from '../components/finanzas/ConfigTab.jsx';
 
 const ROLES = ['admin_plantel', 'contador_plantel'];
 
-// Finanzas del PLANTEL. Tabs Cobrar / Transferencias / Rubros se reactivan al subir esos archivos.
 export default function FinanzasPlantel() {
   const { profile, institucion } = useSession();
   const inst = institucion?.id;
@@ -17,6 +19,7 @@ export default function FinanzasPlantel() {
   const [tab, setTab] = useState('cartera');
   const [anio, setAnio] = useState(anioLectivoActual());
   const [refresco, setRefresco] = useState(0);
+  const [alumno, setAlumno] = useState(null);
   const [porRevisar, setPorRevisar] = useState(0);
 
   const contarPendientes = useCallback(async () => {
@@ -32,10 +35,14 @@ export default function FinanzasPlantel() {
   }
 
   const cambio = () => { setRefresco(x => x + 1); };
+  const cobrarA = (e) => { setAlumno(e); setTab('cobrar'); };
   const TABS = [
     ['cartera', 'Cartera'],
+    ['cobrar', 'Cobrar'],
+    ['transferencias', `Transferencias${porRevisar ? ` (${porRevisar})` : ''}`],
     ['cronograma', 'Cronograma'],
-    ['recordatorios', `Recordatorios${porRevisar ? ` (${porRevisar})` : ''}`],
+    ['rubros', 'Rubros'],
+    ['recordatorios', 'Recordatorios'],
     ['config', 'Configuración'],
   ];
 
@@ -50,8 +57,11 @@ export default function FinanzasPlantel() {
       <div className="tabs print-hide">{TABS.map(([k, t]) => (
         <button key={k} type="button" className={'tab ' + (tab === k ? 'on' : '')} onClick={() => setTab(k)}>{t}</button>
       ))}</div>
-      {tab === 'cartera' && <CarteraTab inst={inst} anio={anio} toast={toast} onCobrar={() => toast.ok('Pestaña Cobrar se activa en el próximo despliegue.')} refresco={refresco} />}
+      {tab === 'cartera' && <CarteraTab inst={inst} anio={anio} toast={toast} onCobrar={cobrarA} refresco={refresco} />}
+      {tab === 'cobrar' && <CobrarTab inst={inst} profile={profile} toast={toast} estudianteInicial={alumno} onCambio={cambio} />}
+      {tab === 'transferencias' && <TransferenciasTab inst={inst} toast={toast} onCambio={cambio} />}
       {tab === 'cronograma' && <CronogramaTab inst={inst} anio={anio} setAnio={setAnio} toast={toast} onCambio={cambio} />}
+      {tab === 'rubros' && <RubrosTab inst={inst} anio={anio} toast={toast} onCambio={cambio} />}
       {tab === 'recordatorios' && <RecordatoriosTab inst={inst} anio={anio} profile={profile} toast={toast} />}
       {tab === 'config' && <ConfigTab inst={inst} profile={profile} toast={toast} onPlan={cambio} />}
       {toast.nodo}
