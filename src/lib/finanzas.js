@@ -15,7 +15,7 @@ const rpc = (fn, args) => supabase.rpc(fn, args).then(orFail);
 
 export const anioLectivoActual = () => {
   const d = new Date(), a = d.getFullYear();
-  return d.getMonth() >= 7 ? `${a}-${a + 1}` : `${a - 1}-${a}`;   // el año lectivo Costa arranca en mayo; aquí se propone el vigente
+  return d.getMonth() >= 7 ? `${a}-${a + 1}` : `${a - 1}-${a}`;
 };
 
 /* ── Configuración del colegio ── */
@@ -47,7 +47,7 @@ export const cronogramaMasivo = (inst, anio, fechaInicio, gradoId, paraleloId) =
   rpc('financiero_generar_cronograma_masivo', { p_inst: inst, p_anio: anio, p_fecha_inicio: fechaInicio, p_grado: gradoId || null, p_paralelo: paraleloId || null });
 export const fetchCartera = (inst, anio) => rpc('financiero_cartera', { p_inst: inst, p_anio: anio || null });
 
-/* ── Estudiantes ── */
+/* ── Estudiantes (puente con módulo Estudiantes / matrículas) ── */
 export async function buscarEstudiantes(inst, texto) {
   const t = String(texto || '').replace(/[,()%*\\"'`;:]/g, ' ').trim();
   if (t.length < 2) return [];
@@ -58,14 +58,33 @@ export async function buscarEstudiantes(inst, texto) {
   return filas;
 }
 export async function fetchEstudiantesConCurso(inst) {
-  const m = orFail(await supabase.from('matriculas').select('estudiante_id, grado_id, paralelo_id, estudiantes!inner(id, nombres, apellidos, cedula, institucion_id, activo)')
-    .eq('estado', 'activa').eq('estudiantes.institucion_id', inst).limit(5000));
-  return m.map(x => ({ id: x.estudiante_id, grado_id: x.grado_id, paralelo_id: x.paralelo_id, nombres: x.estudiantes.nombres, apellidos: x.estudiantes.apellidos, cedula: x.estudiantes.cedula }));
+  // Matrícula activa del plantel + curso/paralelo cuando existan en el esquema.
+  // Es el puente entre el módulo Estudiantes y Finanzas del plantel.
+  let m;
+  try {
+    m = orFail(await supabase.from('matriculas').select(
+      'estudiante_id, grado_id, paralelo_id, estudiantes!inner(id, nombres, apellidos, cedula, institucion_id, activo), grados(nombre), paralelos(nombre)'
+    ).eq('estado', 'activa').eq('estudiantes.institucion_id', inst).limit(5000));
+  } catch {
+    m = orFail(await supabase.from('matriculas').select(
+      'estudiante_id, grado_id, paralelo_id, estudiantes!inner(id, nombres, apellidos, cedula, institucion_id, activo)'
+    ).eq('estado', 'activa').eq('estudiantes.institucion_id', inst).limit(5000));
+  }
+  return m.map(x => ({
+    id: x.estudiante_id,
+    grado_id: x.grado_id,
+    paralelo_id: x.paralelo_id,
+    nombres: x.estudiantes?.nombres,
+    apellidos: x.estudiantes?.apellidos,
+    cedula: x.estudiantes?.cedula,
+    curso: x.grados?.nombre || '',
+    paralelo: x.paralelos?.nombre || '',
+  }));
 }
 
 /* ── Estado de cuenta, cobro y anulación ── */
 export async function fetchEstadoCuenta(estudianteId, { refrescar = false } = {}) {
-  if (refrescar) await rpc('financiero_refrescar_estudiante', { p_estudiante: estudianteId });   // pone al día la mora de ESTE estudiante
+  if (refrescar) await rpc('financiero_refrescar_estudiante', { p_estudiante: estudianteId });
   const cuotas = orFail(await supabase.from('financiero_cuotas').select('*').eq('estudiante_id', estudianteId).order('anio_lectivo', { ascending: false }).order('vencimiento').order('num'));
   const ids = cuotas.map(c => c.id);
   const pagos = ids.length ? orFail(await supabase.from('financiero_pagos').select('*').in('cuota_id', ids).order('created_at', { ascending: false })) : [];
@@ -120,7 +139,6 @@ export const fetchRecordatorios = (inst, limite = 100) => supabase.from('financi
 export const registrarRecordatorio = (inst, r, userId) => supabase.from('financiero_recordatorios').insert({
   institucion_id: inst, estudiante_id: r.estudianteId, cuota_id: r.cuotaId || null, canal: r.canal, destinatario: r.destinatario || null,
   mensaje: r.mensaje || null, estado: r.estado || 'generado', usuario_id: userId }).then(orFail);
-/** Envío por el servidor (correo o push): el servidor toma destinatarios y montos de la base, nunca del navegador. */
 export const enviarRecordatorio = (estudianteId, canal) => llamarBackend('POST', '/finanzas/recordatorio', { estudiante_id: estudianteId, canal });
 export const estadoEnvios = () => llamarBackend('GET', '/finanzas/estado');
 
