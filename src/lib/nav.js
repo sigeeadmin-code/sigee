@@ -156,14 +156,12 @@ export const NAV_BY_ROL = {
       { to: '/estudiantes', label: 'Estudiantes', icon: 'ti ti-users' },
       { to: '/estadistica-plantel', label: 'Estadísticas AMIE', icon: 'ti ti-chart-bar' },
       { to: '/encadenamiento', label: 'Encadenamiento', icon: 'ti ti-link' },
-      // Grupo colapsable – Fase 1: reorganización visual sin eliminar módulos
+      // Fase 2: un solo punto de entrada unificado
       {
         label: 'Asistencia',
         icon: 'ti ti-calendar-check',
         children: [
-          { to: '/reportes-asistencia', label: 'Reportes de asistencia', icon: 'ti ti-chart-bar' },
-          { to: '/asistencia', label: 'Consultas de asistencia', icon: 'ti ti-calendar-check' },
-          { to: '/analisis-asistencia', label: 'Análisis de asistencia', icon: 'ti ti-chart-dots' },
+          { to: '/consultas-reportes-asistencia', label: 'Consultas y Reportes', icon: 'ti ti-chart-bar' },
           { to: '/justificaciones', label: 'Justificaciones', icon: 'ti ti-file-check' },
           { to: '/inasistencias', label: 'Avisos / WhatsApp', icon: 'ti ti-message-circle' }
         ]
@@ -256,5 +254,9 @@ export function itemVisibleParaRolDb(item, rolDb) {
 
 export function rutaPermitidaParaRolDb(path, rolGrupo, rolDb) {
   const items = (NAV_BY_ROL[rolGrupo] || []).flatMap(c => aplanarItems(c.items)).filter(it => it.to === path);
+  // También permitir rutas unificadas y las antiguas de asistencia para inspector
+  if (path === '/consultas-reportes-asistencia' || path === '/reportes-asistencia' || path === '/analisis-asistencia' || path === '/asistencia') {
+    if (rolGrupo === 'inspector') return true;
+  }
   return items.length > 0 && items.some(it => itemVisibleParaRolDb(it, rolDb));
 }
