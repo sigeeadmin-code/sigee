@@ -50,6 +50,7 @@ const Usuarios = cargar(() => import('./pages/Usuarios.jsx'));
 const Tareas = cargar(() => import('./pages/Tareas.jsx'));
 const Asistencia = cargar(() => import('./pages/Asistencia.jsx'));
 const ReportesAsistencia = cargar(() => import('./pages/ReportesAsistencia.jsx'));
+const ConsultasReportesAsistencia = cargar(() => import('./pages/ConsultasReportesAsistencia.jsx'));
 const Calificaciones = cargar(() => import('./pages/Calificaciones.jsx'));
 const Aulas = cargar(() => import('./pages/Aulas.jsx'));
 const Horario = cargar(() => import('./pages/Horario.jsx'));
@@ -167,6 +168,8 @@ function Gate() {
         <Route path="/analisis-calificaciones" element={<Protegida path="/analisis-calificaciones"><AnalisisCalificaciones /></Protegida>} />
         <Route path="/curso-tutor" element={<Protegida path="/curso-tutor"><CursoTutor /></Protegida>} />
         <Route path="/reportes-asistencia" element={<Protegida path="/reportes-asistencia"><ReportesAsistencia /></Protegida>} />
+        {/* Fase 2: pantalla unificada para Inspector */}
+        <Route path="/consultas-reportes-asistencia" element={<Protegida path="/consultas-reportes-asistencia"><ConsultasReportesAsistencia /></Protegida>} />
         <Route path="/inasistencias" element={<Protegida path="/inasistencias"><Inasistencias /></Protegida>} />
         <Route path="/oficios" element={<Protegida path="/oficios"><OficiosDocumental /></Protegida>} />
         <Route path="/informes-dece" element={<Protegida path="/informes-dece"><InformesDece /></Protegida>} />
