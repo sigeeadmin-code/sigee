@@ -156,13 +156,20 @@ export const NAV_BY_ROL = {
       { to: '/estudiantes', label: 'Estudiantes', icon: 'ti ti-users' },
       { to: '/estadistica-plantel', label: 'Estadísticas AMIE', icon: 'ti ti-chart-bar' },
       { to: '/encadenamiento', label: 'Encadenamiento', icon: 'ti ti-link' },
-      { to: '/reportes-asistencia', label: 'Reportes de asistencia', icon: 'ti ti-chart-bar' },
-      { to: '/asistencia', label: 'Consultas de asistencia', icon: 'ti ti-calendar-check' },
-      { to: '/analisis-asistencia', label: 'Análisis de asistencia', icon: 'ti ti-chart-dots' },
+      // Grupo colapsable – Fase 1: reorganización visual sin eliminar módulos
+      {
+        label: 'Asistencia',
+        icon: 'ti ti-calendar-check',
+        children: [
+          { to: '/reportes-asistencia', label: 'Reportes de asistencia', icon: 'ti ti-chart-bar' },
+          { to: '/asistencia', label: 'Consultas de asistencia', icon: 'ti ti-calendar-check' },
+          { to: '/analisis-asistencia', label: 'Análisis de asistencia', icon: 'ti ti-chart-dots' },
+          { to: '/justificaciones', label: 'Justificaciones', icon: 'ti ti-file-check' },
+          { to: '/inasistencias', label: 'Avisos / WhatsApp', icon: 'ti ti-message-circle' }
+        ]
+      },
       { to: '/analisis-calificaciones', label: 'Análisis de calificaciones', icon: 'ti ti-chart-histogram' },
       { to: '/boletas', label: 'Boletas', icon: 'ti ti-report-analytics' },
-      { to: '/justificaciones', label: 'Justificaciones', icon: 'ti ti-file-check' },
-      { to: '/inasistencias', label: 'Inasistencias / WhatsApp', icon: 'ti ti-message-circle' },
       { to: '/oficios', label: 'Oficios / documental', icon: 'ti ti-file-description' },
       { to: '/calendario', label: 'Calendario académico', icon: 'ti ti-calendar' },
       { to: '/consulta-horarios', label: 'Consulta de horarios', icon: 'ti ti-calendar-search' }
@@ -232,16 +239,22 @@ export const NAV_BY_ROL = {
   ]
 };
 
+/** Aplana items + children para búsquedas de ruta */
+function aplanarItems(items) {
+  return (items || []).flatMap(it => (it.children ? [it, ...it.children] : [it]));
+}
+
 export function rolesConAcceso(path) {
   return Object.entries(NAV_BY_ROL)
-    .filter(([, categorias]) => categorias.some(cat => cat.items.some(it => it.to === path)))
+    .filter(([, categorias]) => categorias.some(cat => aplanarItems(cat.items).some(it => it.to === path)))
     .map(([rol]) => rol);
 }
 
 export function itemVisibleParaRolDb(item, rolDb) {
   return !item.soloRolDb || item.soloRolDb.includes(rolDb);
 }
+
 export function rutaPermitidaParaRolDb(path, rolGrupo, rolDb) {
-  const items = (NAV_BY_ROL[rolGrupo] || []).flatMap(c => c.items).filter(it => it.to === path);
+  const items = (NAV_BY_ROL[rolGrupo] || []).flatMap(c => aplanarItems(c.items)).filter(it => it.to === path);
   return items.length > 0 && items.some(it => itemVisibleParaRolDb(it, rolDb));
 }

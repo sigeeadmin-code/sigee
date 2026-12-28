@@ -7,6 +7,7 @@ import { crearAvisosEnVivo } from '../lib/avisosEnVivo.js';
 import { fetchNoLeidasNotif } from '../lib/data.js';
 import { grupoDeRol, esParaGrupo } from '../lib/notificaciones.js';
 import ErrorBoundary from '../components/ErrorBoundary.jsx';
+
 export default function Shell() {
   const { profile, institucion, logout, permisos, esTutor, demo } = useSession();
   const diasDemo = demo?.hasta ? Math.max(1, Math.ceil((new Date(demo.hasta) - new Date()) / 86400000)) : 0;
@@ -16,19 +17,44 @@ export default function Shell() {
   ];
   // Ítems condicionales: 'Mis estudiantes' solo aparece al docente que es tutor de algún curso.
   const categorias = (NAV_BY_ROL[profile.rol] || MENU_MINIMO)
-    .map(g => ({ ...g, items: g.items.filter(it => (it.requiere !== 'tutor' || esTutor) && itemVisibleParaRolDb(it, profile.rolDb)) }))
+    .map(g => ({
+      ...g,
+      items: g.items.filter(it => {
+        if (it.children) {
+          // Grupo con hijos: visible si al menos un hijo es visible
+          const hijosVisibles = it.children.filter(ch => (ch.requiere !== 'tutor' || esTutor) && itemVisibleParaRolDb(ch, profile.rolDb));
+          return hijosVisibles.length > 0;
+        }
+        return (it.requiere !== 'tutor' || esTutor) && itemVisibleParaRolDb(it, profile.rolDb);
+      }).map(it => {
+        if (!it.children) return it;
+        return {
+          ...it,
+          children: it.children.filter(ch => (ch.requiere !== 'tutor' || esTutor) && itemVisibleParaRolDb(ch, profile.rolDb))
+        };
+      })
+    }))
     .filter(g => g.items.length);
   const initials = ((profile.nombres?.[0] || '') + (profile.apellidos?.[0] || '')).toUpperCase() || 'U';
   const isGlobal = profile.rol === 'super_admin';
   const [navOpen, setNavOpen] = React.useState(false);
   const location = useLocation();
 
-  // Avisos en vivo: notificaciones y justificaciones nuevas de este plantel aparecen solas (sin recargar). Es un extra opcional:
-  // si falla o se apaga con VITE_REALTIME=off, SIGEE funciona igual. Las pantallas interesadas escuchan el evento 'sigee:avisos'.
+  // Estado de grupos colapsables (por label). Por defecto expandido si alguna ruta hija está activa.
+  const [openGroups, setOpenGroups] = React.useState({});
+  const toggleGroup = (label) => {
+    setOpenGroups(prev => ({ ...prev, [label]: !prev[label] }));
+  };
+  const isGroupOpen = (item) => {
+    if (openGroups[item.label] !== undefined) return openGroups[item.label];
+    // Auto-expandir si la ruta actual es de un hijo
+    return (item.children || []).some(ch => location.pathname === ch.to || location.pathname.startsWith(ch.to + '/'));
+  };
+
+  // Avisos en vivo
   const [aviso, setAviso] = React.useState(null);
   const [noLeidas, setNoLeidas] = React.useState(0);
   const [demosPend, setDemosPend] = React.useState(0);
-  // Solicitudes de demo sin atender (solo Super Admin): se ve como un número en el menú y se actualiza solo.
   useEffect(() => {
     if (profile?.rolDb !== 'super_admin') return undefined;
     let vivo = true;
@@ -38,9 +64,8 @@ export default function Shell() {
   }, [profile?.rolDb]);
   const navigate = useNavigate();
   const grupoNotif = grupoDeRol(profile.rolDb);
-  const rutaNotif = (categorias.flatMap(g => g.items).find(it => ['/notificaciones', '/anuncios', '/comunicados'].includes(it.to)) || {}).to;
+  const rutaNotif = (categorias.flatMap(g => g.items.flatMap(it => it.children || [it])).find(it => ['/notificaciones', '/anuncios', '/comunicados'].includes(it.to)) || {}).to;
   const institucionIdVivo = institucion?.id;
-  // Contador de notificaciones sin leer en el menú: se actualiza al llegar un aviso, al leer y cada 3 minutos.
   useEffect(() => {
     if (!institucionIdVivo || !rutaNotif) { setNoLeidas(0); return undefined; }
     let vivo = true;
@@ -56,7 +81,6 @@ export default function Shell() {
       institucionId: institucionIdVivo, perfilId: profile.id,
       alAviso: a => {
         try { window.dispatchEvent(new CustomEvent('sigee:avisos', { detail: a })); } catch { /* sin efecto */ }
-        // Las notificaciones solo avisan a quien van dirigidas (la dirección recibe todas por permisos, pero no todas son para ella)
         if (a.tabla === 'notificaciones' && a.registro && !esParaGrupo(a.registro.para_roles, grupoNotif)) return;
         if (a.texto) setAviso({ texto: a.texto, ruta: a.tabla === 'notificaciones' ? rutaNotif : null, urgente: !!(a.registro && a.registro.prioridad === 'urgente') });
       }
@@ -66,8 +90,59 @@ export default function Shell() {
   }, [institucionIdVivo, profile?.id, grupoNotif, rutaNotif]);
   useEffect(() => { if (!aviso) return undefined; const t = setTimeout(() => setAviso(null), 6000); return () => clearTimeout(t); }, [aviso]);
 
-  // Cierra el menú móvil automáticamente al navegar a otra pantalla.
   useEffect(() => { setNavOpen(false); }, [location.pathname]);
+
+  const renderItem = (item) => {
+    if (item.children && item.children.length) {
+      const open = isGroupOpen(item);
+      const hijoActivo = item.children.some(ch => location.pathname === ch.to || location.pathname.startsWith(ch.to + '/'));
+      return (
+        <div key={item.label} className="nav-group">
+          <button
+            type="button"
+            className={'ni nav-group-toggle' + (hijoActivo ? ' on' : '')}
+            onClick={() => toggleGroup(item.label)}
+            aria-expanded={open}
+          >
+            <span className={'ico ' + item.icon} />
+            <span className="nav-group-label">{item.label}</span>
+            <span className={'ti ' + (open ? 'ti-chevron-down' : 'ti-chevron-right')} style={{ marginLeft: 'auto', fontSize: 14, opacity: 0.7 }} />
+          </button>
+          {open && (
+            <div className="nav-sub">
+              {item.children.map(ch => (
+                <NavLink
+                  key={ch.to}
+                  to={ch.to}
+                  end={ch.to === '/'}
+                  className={({ isActive }) => 'ni ni-sub' + (isActive ? ' on' : '')}
+                >
+                  <span className={'ico ' + ch.icon} />
+                  {ch.label}
+                </NavLink>
+              ))}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    return (
+      <NavLink
+        key={item.to}
+        to={item.to}
+        end={item.to === '/'}
+        className={({ isActive }) => 'ni' + (isActive ? ' on' : '')}
+      >
+        <span className={'ico ' + item.icon} />
+        {item.label}
+        {['/notificaciones', '/anuncios', '/comunicados'].includes(item.to) && noLeidas > 0 && <span className="nav-count" aria-label={`${noLeidas} sin leer`}>{noLeidas > 99 ? '99+' : noLeidas}</span>}
+        {item.to === '/demos' && demosPend > 0 && <span className="nav-count" aria-label={`${demosPend} solicitud${demosPend === 1 ? '' : 'es'} sin atender`}>{demosPend}</span>}
+        {item.wip && <span className="nbadge">pronto</span>}
+        {item.modulo === 'base_docentes' && !permisos?.baseDocentes && <span className="nbadge" title="Lo activa el administrador global de SIGEE">desactivado</span>}
+      </NavLink>
+    );
+  };
 
   return (
     <div id="app" style={{ display: 'block' }}>
@@ -99,21 +174,7 @@ export default function Shell() {
           {categorias.map(group => (
             <React.Fragment key={group.cat}>
               <div className="ncat">{group.cat}</div>
-              {group.items.map(item => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  end={item.to === '/'}
-                  className={({ isActive }) => 'ni' + (isActive ? ' on' : '')}
-                >
-                  <span className={'ico ' + item.icon} />
-                  {item.label}
-                  {['/notificaciones', '/anuncios', '/comunicados'].includes(item.to) && noLeidas > 0 && <span className="nav-count" aria-label={`${noLeidas} sin leer`}>{noLeidas > 99 ? '99+' : noLeidas}</span>}
-                  {item.to === '/demos' && demosPend > 0 && <span className="nav-count" aria-label={`${demosPend} solicitud${demosPend === 1 ? '' : 'es'} sin atender`}>{demosPend}</span>}
-                  {item.wip && <span className="nbadge">pronto</span>}
-                  {item.modulo === 'base_docentes' && !permisos?.baseDocentes && <span className="nbadge" title="Lo activa el administrador global de SIGEE">desactivado</span>}
-                </NavLink>
-              ))}
+              {group.items.map(item => renderItem(item))}
             </React.Fragment>
           ))}
         </nav>
