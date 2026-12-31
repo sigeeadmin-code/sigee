@@ -1,5 +1,6 @@
 export const NAV_BY_ROL = {
   super_admin: [
+    { cat: 'Modo docente', items: [{ to: '/registros-docentes', label: 'Docentes con Google', icon: 'ti ti-brand-google' }] },
     { cat: 'Principal', items: [
       { to: '/', label: 'Dashboard', icon: 'ti ti-layout-dashboard' },
       { to: '/estadisticas-amie', label: 'AMIE Zona 7', icon: 'ti ti-chart-pie' },
@@ -178,6 +179,7 @@ export const NAV_BY_ROL = {
     ]}
   ],
   docente: [
+    { cat: 'Mi aula', items: [{ to: '/mis-cursos', label: 'Mis cursos', icon: 'ti ti-school', requiere: 'libre' }] },
     { cat: 'Principal', items: [
       { to: '/', label: 'Dashboard', icon: 'ti ti-layout-dashboard' },
       { to: '/anuncios', label: 'Anuncios', icon: 'ti ti-bell' },
@@ -260,3 +262,5 @@ export function rutaPermitidaParaRolDb(path, rolGrupo, rolDb) {
   }
   return items.length > 0 && items.some(it => itemVisibleParaRolDb(it, rolDb));
 }
+
+export const RUTAS_LIBRE = ['/', '/mis-cursos', '/asistencia', '/calificaciones', '/justificaciones', '/boletas', '/configuracion'];

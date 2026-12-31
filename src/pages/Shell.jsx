@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useSession } from '../lib/SessionContext.jsx';
-import { NAV_BY_ROL, itemVisibleParaRolDb } from '../lib/nav.js';
+import { NAV_BY_ROL, itemVisibleParaRolDb, RUTAS_LIBRE } from '../lib/nav.js';
 import { ROLE_LABELS, supabase } from '../lib/supabase.js';
 import { crearAvisosEnVivo } from '../lib/avisosEnVivo.js';
 import { fetchNoLeidasNotif } from '../lib/data.js';
@@ -25,7 +25,7 @@ export default function Shell() {
           const hijosVisibles = it.children.filter(ch => (ch.requiere !== 'tutor' || esTutor) && itemVisibleParaRolDb(ch, profile.rolDb));
           return hijosVisibles.length > 0;
         }
-        return (it.requiere !== 'tutor' || esTutor) && itemVisibleParaRolDb(it, profile.rolDb);
+        return (profile.independiente ? RUTAS_LIBRE.includes(it.to) : it.requiere !== 'libre' && (it.requiere !== 'tutor' || esTutor)) && itemVisibleParaRolDb(it, profile.rolDb);
       }).map(it => {
         if (!it.children) return it;
         return {

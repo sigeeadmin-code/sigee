@@ -28,7 +28,7 @@ async function sel(table, cols, build) {
 
 export async function fetchInstituciones(institucionId, isSuperAdmin) {
   return isSuperAdmin
-    ? sel('instituciones', '*')
+    ? sel('instituciones', '*', q => q.not('slug', 'like', 'doc-%'))
     : sel('instituciones', '*', q => q.eq('id', institucionId));
 }
 

@@ -1,7 +1,8 @@
 import React, { useEffect } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { SessionProvider, useSession } from './lib/SessionContext.jsx';
-import { rolesConAcceso, rutaPermitidaParaRolDb } from './lib/nav.js';
+import { RegistroDocente, MisCursos, RegistrosDocentes } from './pages/DocenteLibre.jsx';
+import { rolesConAcceso, rutaPermitidaParaRolDb, RUTAS_LIBRE } from './lib/nav.js';
 import AvisoVersionNueva from './components/AvisoVersionNueva.jsx';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
 import Login from './pages/Login.jsx';
@@ -103,7 +104,7 @@ function AccesoDenegado() {
 
 function Protegida({ path, children }) {
   const { profile } = useSession();
-  const permitido = rolesConAcceso(path).includes(profile.rol) && rutaPermitidaParaRolDb(path, profile.rol, profile.rolDb);
+  const permitido = (!profile.independiente || RUTAS_LIBRE.includes(path)) && rolesConAcceso(path).includes(profile.rol) && rutaPermitidaParaRolDb(path, profile.rol, profile.rolDb);
   return permitido ? children : <AccesoDenegado />;
 }
 
@@ -113,7 +114,7 @@ function BaseDocentesRuta() {
 }
 
 function Gate() {
-  const { loading, profile, recuperando, demo } = useSession();
+  const { loading, profile, recuperando, demo, sinRegistro } = useSession();
   const irAlHub = typeof sessionStorage !== 'undefined' && sessionStorage.getItem('sigee_ir_hub') === '1';
   useEffect(() => { if (profile) { try { sessionStorage.removeItem('sigee_ir_hub'); } catch { /* sin storage */ } } }, [profile]);
   const { pathname } = useLocation();
@@ -123,7 +124,9 @@ function Gate() {
     return <React.Suspense fallback={<div className="splash">Cargando…</div>}><Publica /></React.Suspense>;
   }
   if (loading) return <div className="splash">Cargando SIGEE…</div>;
+  if (sinRegistro) return <RegistroDocente usuario={sinRegistro} />;
   if (!profile) return <Login />;
+  if (profile.suspendido) return <div className="splash">Tu acceso está suspendido. Contacta al administrador de SIGEE.</div>;
   if (demo?.vencida) return <DemoVencida />;
   if (profile.rolDb === 'super_admin') {
     if (pathname === '/hub-colegio-lumen') return <React.Suspense fallback={<div className="splash">Cargando…</div>}><HubColegioLumen /></React.Suspense>;
@@ -136,6 +139,8 @@ function Gate() {
         <Route path="/" element={<Dashboard />} />
         <Route path="/instituciones" element={<Protegida path="/instituciones"><Planteles /></Protegida>} />
         <Route path="/instituciones/:id" element={<Protegida path="/instituciones"><PlantelDetalle /></Protegida>} />
+        <Route path="/mis-cursos" element={<Protegida path="/mis-cursos"><MisCursos /></Protegida>} />
+        <Route path="/registros-docentes" element={<Protegida path="/registros-docentes"><RegistrosDocentes /></Protegida>} />
         <Route path="/roles-permisos" element={<Protegida path="/roles-permisos"><RolesPermisos /></Protegida>} />
         <Route path="/diagnostico" element={<Protegida path="/diagnostico"><Diagnostico /></Protegida>} />
         <Route path="/soporte-tic" element={<Protegida path="/soporte-tic"><SoporteTIC /></Protegida>} />

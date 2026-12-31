@@ -15,6 +15,7 @@ export function SessionProvider({ children }) {
   const [demo, setDemo] = useState({ esDemo: false, hasta: null, vencida: false });
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  const [sinRegistro, setSinRegistro] = useState(null);
   const [recuperando, setRecuperando] = useState(false);   // el usuario llegó por el enlace del correo y debe elegir su nueva contraseña
   // Permisos y módulos del plantel (los fija el Admin global / el admin del plantel). Todo desactivado por defecto.
   const [permisos, setPermisos] = useState({ baseDocentes: false, docentesEditanPerfil: false, tutoresEditanEstudiantes: false });
@@ -34,10 +35,13 @@ export function SessionProvider({ children }) {
   const cargarUsuario = useCallback(async (authUser) => {
     const { data: prof, error: profErr } = await supabase
       .from('profiles').select('*').eq('id', authUser.id).single();
+    if (!prof && authUser.app_metadata?.provider === 'google') { setSinRegistro(authUser); return; }
     if (profErr || !prof) { setError('No se encontró el perfil del usuario.'); setLoading(false); return; }
     const rol = ROLE_GROUP[prof.rol] || prof.rol;
     const isSuperAdmin = rol === 'super_admin';
-    setProfile({ ...prof, rol, rolDb: prof.rol });
+    const { data: esp } = await supabase.from('doc_espacios').select('gratis_hasta, suspendido').eq('profile_id', prof.id).maybeSingle();
+    setSinRegistro(null);
+    setProfile({ ...prof, rol, rolDb: prof.rol, independiente: !!esp, gratisHasta: esp?.gratis_hasta, suspendido: !!esp?.suspendido });
     // Demostración: si la institución es una demo, arranca (o consulta) el conteo de 5 días. No bloquea la carga.
     if (prof.institucion_id) {
       supabase.rpc('demo_iniciar_conteo').then(({ data: hasta, error: eDemo }) => {
@@ -186,7 +190,7 @@ export function SessionProvider({ children }) {
     }
   }, [profile, instituciones]);
   return (
-    <SessionCtx.Provider value={{ loading, profile, demo, entrarComoDemo, cerrarSesionCompleta, instituciones, institucion, data, error, login, logout, recuperando, solicitarRecuperacion, cambiarClave, terminarRecuperacion, refrescarDatos, permisos, esTutor, recargarPermisos: () => cargarPermisos(profile, profile?.institucion_id) }}>
+    <SessionCtx.Provider value={{ sinRegistro, loading, profile, demo, entrarComoDemo, cerrarSesionCompleta, instituciones, institucion, data, error, login, logout, recuperando, solicitarRecuperacion, cambiarClave, terminarRecuperacion, refrescarDatos, permisos, esTutor, recargarPermisos: () => cargarPermisos(profile, profile?.institucion_id) }}>
       {children}
     </SessionCtx.Provider>
   );
