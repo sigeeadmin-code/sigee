@@ -8,13 +8,15 @@ create policy doc_espacios_ver on doc_espacios for select using (profile_id=(sel
 
 create function public.doc_registrar(p_nombres text,p_apellidos text,p_cedula text,p_acepta boolean,p_amie text default null)
 returns uuid language plpgsql security definer set search_path=public as $$
-declare u uuid:=auth.uid(); i uuid; correo text:=auth.jwt()->>'email';
+declare u uuid:=auth.uid(); claims text:=current_setting('request.jwt.claims',true); i uuid; correo text:=auth.jwt()->>'email';
 begin
  if u is null or coalesce(auth.jwt()->'app_metadata'->>'provider','')<>'google' then raise exception 'Ingresa con Google para registrarte.'; end if;
  if exists(select 1 from profiles where id=u) then raise exception 'Tu cuenta ya está registrada.'; end if;
  if not coalesce(p_acepta,false) then raise exception 'Debes aceptar la política de datos.'; end if;
  if coalesce(trim(p_nombres),'')='' or coalesce(trim(p_apellidos),'')='' or p_cedula!~'^\d{10}$' then raise exception 'Completa nombres, apellidos y cédula (10 dígitos).'; end if;
+ perform set_config('request.jwt.claims','{}',true); -- la auditoría exige un perfil que aún no existe
  insert into instituciones(nombre,slug) values('Docente: '||trim(p_apellidos)||' '||trim(p_nombres),'doc-'||u) returning id into i;
+ perform set_config('request.jwt.claims',claims,true);
  insert into profiles(id,institucion_id,rol,nombres,apellidos,cedula,email,activo) values(u,i,'docente',trim(p_nombres),trim(p_apellidos),p_cedula,correo,true);
  perform set_config('app.vinculo_autorizado','on',true);
  insert into docentes(institucion_id,profile_id,cedula,nombres,apellidos,email,activo) values(i,u,p_cedula,trim(p_nombres),trim(p_apellidos),correo,true);
@@ -53,7 +55,7 @@ begin
    where dm.id=p_carga and g.institucion_id=e.institucion_id;
  if not found then raise exception 'Curso no válido.'; end if;
  for x in select * from jsonb_array_elements(p_lista) loop
-  if (x->>'cedula')!~'^\d{10}$' or coalesce(trim(x->>'apellidos'),'')='' or coalesce(trim(x->>'nombres'),'')='' then
+  if coalesce(x->>'cedula','')!~'^\d{10}$' or coalesce(trim(x->>'apellidos'),'')='' or coalesce(trim(x->>'nombres'),'')='' then
     raise exception 'Fila no válida: % (cédula de 10 dígitos, apellidos y nombres)',x->>'cedula'; end if;
   insert into estudiantes(institucion_id,cedula,apellidos,nombres,activo) values(e.institucion_id,x->>'cedula',upper(trim(x->>'apellidos')),upper(trim(x->>'nombres')),true)
     on conflict (institucion_id,cedula) do update set activo=true returning id into s;
@@ -76,9 +78,10 @@ do $$ declare t text; begin foreach t in array array['asistencia','calificacione
 
 create function public.doc_panel() returns table(institucion_id uuid,nombres text,apellidos text,cedula text,email text,amie text,registro timestamptz,gratis_hasta timestamptz,suspendido boolean,ultimo_ingreso timestamptz)
 language sql stable security definer set search_path=public as $$
- select e.institucion_id,p.nombres,p.apellidos,p.cedula,p.email,e.amie_referencia,e.created_at,e.gratis_hasta,e.suspendido,u.last_sign_in_at
+ select e.institucion_id,p.nombres::text,p.apellidos::text,p.cedula::text,p.email::text,e.amie_referencia,e.created_at,e.gratis_hasta,e.suspendido,u.last_sign_in_at
  from doc_espacios e join profiles p on p.id=e.profile_id join auth.users u on u.id=p.id where es_super_admin() order by e.created_at desc $$;
 create function public.doc_suspender(p_inst uuid,p_valor boolean) returns void language plpgsql security definer set search_path=public as $$
 begin if not es_super_admin() then raise exception 'Sin permiso.'; end if; update doc_espacios set suspendido=p_valor where institucion_id=p_inst; end $$;
 revoke execute on function doc_registrar(text,text,text,boolean,text),doc_crear_curso(text,text,text,text),doc_agregar_estudiantes(uuid,jsonb),doc_panel(),doc_suspender(uuid,boolean) from public,anon;
 grant execute on function doc_registrar(text,text,text,boolean,text),doc_crear_curso(text,text,text,text),doc_agregar_estudiantes(uuid,jsonb),doc_panel(),doc_suspender(uuid,boolean) to authenticated;
+create policy doc_ocultar_espacios on public.instituciones as restrictive for select using (slug is null or slug not like 'doc-%' or id=mi_institucion() or es_super_admin());
