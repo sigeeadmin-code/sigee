@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase.js';
 import { useSession } from '../lib/SessionContext.jsx';
 
@@ -61,22 +62,81 @@ export function MisCursos() {
   );
 }
 
-export function RegistrosDocentes() {
-  const [filas, setFilas] = useState([]);
-  const [q, setQ] = useState('');
-  const [msg, setMsg] = useState('');
-  const leer = () => rpc('doc_panel').then(setFilas).catch((e) => setMsg(e.message));
+const horas = (m) => (m < 60 ? `${m} min` : `${(m / 60).toFixed(1)} h`);
+const fecha = (d, o) => (d ? new Date(d).toLocaleString('es-EC', o || { dateStyle: 'short' }) : '—');
+const useDocentes = () => {
+  const [filas, setFilas] = useState(null);
+  const [error, setError] = useState('');
+  const leer = () => rpc('doc_resumen').then((r) => setFilas(r || [])).catch((e) => setError(e.message));
   useEffect(() => { leer(); }, []);
-  const ver = filas.filter((r) => Object.values(r).join(' ').toLowerCase().includes(q.toLowerCase()));
-  const f = (d) => (d ? new Date(d).toLocaleDateString('es-EC') : '—');
+  return { filas, error, leer };
+};
+const Indicadores = ({ filas }) => (
+  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10, marginBottom: 12 }}>
+    {[['Docentes solo módulo', filas.length],
+      ['Activos últimos 7 días', filas.filter((r) => r.ultimo && Date.now() - new Date(r.ultimo) < 7 * 864e5).length],
+      ['Cursos en uso', filas.reduce((s, r) => s + r.cursos.length, 0)],
+      ['Estudiantes', filas.reduce((s, r) => s + r.estudiantes, 0)],
+      ['Tiempo en plataforma', horas(filas.reduce((s, r) => s + Number(r.minutos), 0))],
+    ].map(([t, v]) => <div key={t} className="card" style={{ padding: 14 }}><small>{t}</small><div style={{ fontSize: 24, fontWeight: 700 }}>{v}</div></div>)}
+  </div>
+);
+
+export function ResumenModoDocente() {
+  const { filas } = useDocentes();
+  if (!filas) return null;
   return (
-    <div className="card" style={{ padding: 16 }}>
-      <h3>Docentes registrados con Google: {filas.length}</h3>
-      <Campo placeholder="Buscar por nombre, cédula, correo o AMIE" value={q} onChange={(e) => setQ(e.target.value)} />
-      {msg && <p role="alert">{msg}</p>}
-      <div style={{ overflowX: 'auto' }}><table className="table"><thead><tr>{['Docente', 'Cédula', 'Correo', 'AMIE', 'Registro', 'Último ingreso', 'Gratis hasta', ''].map((t) => <th key={t}>{t}</th>)}</tr></thead>
-        <tbody>{ver.map((r) => <tr key={r.institucion_id}><td>{r.apellidos} {r.nombres}</td><td>{r.cedula}</td><td>{r.email}</td><td>{r.amie}</td><td>{f(r.registro)}</td><td>{f(r.ultimo_ingreso)}</td><td>{f(r.gratis_hasta)}</td>
-          <td><button className="btn" onClick={() => rpc('doc_suspender', { p_inst: r.institucion_id, p_valor: !r.suspendido }).then(leer).catch((e) => setMsg(e.message))}>{r.suspendido ? 'Reactivar' : 'Suspender'}</button></td></tr>)}</tbody></table></div>
+    <section style={{ marginBottom: 16 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}><h3>Modo Docente (solo asistencia y calificaciones)</h3><Link className="btn" to="/registros-docentes">Ver docentes</Link></div>
+      <Indicadores filas={filas} />
+    </section>
+  );
+}
+
+export function RegistrosDocentes() {
+  const { filas, error, leer } = useDocentes();
+  const [q, setQ] = useState('');
+  const [abierto, setAbierto] = useState('');
+  const vacio = { email: '', nombres: '', apellidos: '', cedula: '', clave: '' };
+  const [n, setN] = useState(vacio);
+  const [msg, setMsg] = useState('');
+  if (!filas) return <div className="card" style={{ padding: 16 }}>{error || 'Cargando…'}</div>;
+  const ver = filas.filter((r) => `${r.nombres} ${r.apellidos} ${r.cedula} ${r.email} ${r.amie || ''}`.toLowerCase().includes(q.toLowerCase()));
+  const crear = async (e) => {
+    e.preventDefault();
+    try { await rpc('doc_crear_manual', { p_email: n.email, p_nombres: n.nombres, p_apellidos: n.apellidos, p_cedula: n.cedula, p_clave: n.clave }); setN(vacio); setMsg('Docente creado.'); leer(); }
+    catch (er) { setMsg(er.message); }
+  };
+  return (
+    <div>
+      <Indicadores filas={filas} />
+      <details className="card" style={{ padding: 16, marginBottom: 12 }}><summary style={{ fontWeight: 700 }}>Crear docente manualmente</summary>
+        <form onSubmit={crear} style={{ maxWidth: 420, marginTop: 10 }}>
+          {[['nombres', 'Nombres'], ['apellidos', 'Apellidos'], ['cedula', 'Cédula'], ['email', 'Correo'], ['clave', 'Clave temporal (mínimo 8)']].map(([k, t]) => <Campo key={k} required placeholder={t} aria-label={t} value={n[k]} onChange={(e) => setN({ ...n, [k]: e.target.value })} />)}
+          <button className="btn btn-primary">Crear</button>
+        </form>
+        {msg && <p role="status">{msg}</p>}
+      </details>
+      <div className="card" style={{ padding: 16 }}>
+        <Campo placeholder="Buscar por nombre, cédula, correo o AMIE" value={q} onChange={(e) => setQ(e.target.value)} />
+        {ver.map((r) => (
+          <div key={r.id} style={{ borderBottom: '1px solid rgba(128,128,128,.25)', padding: '10px 0' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+              <span><b>{r.apellidos} {r.nombres}</b>{r.suspendido && ' · Suspendido'}<br /><small>{r.cedula} · {r.email} · {r.origen === 'manual' ? 'Creado por admin' : 'Google'} · {r.cursos.length} cursos · {r.estudiantes} estudiantes · {horas(Number(r.minutos))}</small></span>
+              <span><button className="btn" onClick={() => setAbierto(abierto === r.id ? '' : r.id)}>Historial</button>{' '}<button className="btn" onClick={() => rpc('doc_suspender', { p_inst: r.id, p_valor: !r.suspendido }).then(leer).catch((e) => setMsg(e.message))}>{r.suspendido ? 'Reactivar' : 'Suspender'}</button></span>
+            </div>
+            {abierto === r.id && (
+              <div style={{ marginTop: 8 }}>
+                <p>Registro: {fecha(r.registro)} · Último ingreso: {fecha(r.ultimo)} · Gratis hasta: {fecha(r.gratis_hasta)} · {r.sesiones} sesiones{r.amie && ` · AMIE ${r.amie}`}</p>
+                <b>Cursos y paralelos</b><ul>{r.cursos.map((c) => <li key={c}>{c}</li>)}</ul>
+                <b>Últimas sesiones</b>
+                {r.historial.length ? <ul>{r.historial.map((h) => <li key={h.inicio}>{fecha(h.inicio, { dateStyle: 'short', timeStyle: 'short' })} · {horas(h.min)}</li>)}</ul> : <p>Sin sesiones registradas.</p>}
+              </div>
+            )}
+          </div>
+        ))}
+        {!ver.length && <p>Sin resultados.</p>}
+      </div>
     </div>
   );
 }

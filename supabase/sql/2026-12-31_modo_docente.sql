@@ -85,3 +85,4 @@ begin if not es_super_admin() then raise exception 'Sin permiso.'; end if; updat
 revoke execute on function doc_registrar(text,text,text,boolean,text),doc_crear_curso(text,text,text,text),doc_agregar_estudiantes(uuid,jsonb),doc_panel(),doc_suspender(uuid,boolean) from public,anon;
 grant execute on function doc_registrar(text,text,text,boolean,text),doc_crear_curso(text,text,text,text),doc_agregar_estudiantes(uuid,jsonb),doc_panel(),doc_suspender(uuid,boolean) to authenticated;
 create policy doc_ocultar_espacios on public.instituciones as restrictive for select using (slug is null or slug not like 'doc-%' or id=mi_institucion() or es_super_admin());
+-- Panel admin (doc_resumen, doc_crear_manual, columna origen): ver migración modo_docente_admin en Supabase.
