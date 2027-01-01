@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useSession } from '../lib/SessionContext.jsx';
-import { supabase } from '../lib/supabase.js';
+import { PortalDocente } from './DocenteLibre.jsx';
 import LoginHero from '../components/LoginHero.jsx';
 import { fetchContenidoFrontend, API_URL } from '../lib/data.js';
 import { CONTENIDO_DEFAULTS, mezclarContenido } from '../lib/contenidoBase.js';
@@ -143,7 +143,7 @@ export default function Login() {
       <main className="lg-panel">
         {modo === 'entrar' && (
           <form onSubmit={onSubmit} className="lg-tarjeta" noValidate={false}>
-            {import.meta.env.VITE_GOOGLE_LOGIN === '1' && <button type="button" className="btn" style={{ width: '100%', marginBottom: 12 }} onClick={() => supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin } })}>Docentes: continuar con Google</button>}
+            <PortalDocente />
             <h2>Iniciar sesión</h2>
             <p className="lg-sub">Ingresa con las credenciales que te entregó tu institución.</p>
 

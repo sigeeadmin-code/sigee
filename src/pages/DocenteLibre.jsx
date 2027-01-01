@@ -80,3 +80,36 @@ export function RegistrosDocentes() {
     </div>
   );
 }
+
+export function PortalDocente() {
+  const [abierto, setAbierto] = useState(() => new URLSearchParams(window.location.search).has('docente'));
+  const [google, setGoogle] = useState(null);
+  const [msg, setMsg] = useState('');
+  useEffect(() => {
+    if (!abierto) return;
+    fetch(`${supabase.supabaseUrl}/auth/v1/settings`, { headers: { apikey: supabase.supabaseKey } })
+      .then((r) => r.json()).then((s) => setGoogle(!!s.external?.google)).catch(() => setGoogle(false));
+  }, [abierto]);
+  const entrar = async () => {
+    const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin } });
+    if (error) setMsg(error.message);
+  };
+  if (!abierto) return <button type="button" className="btn" style={{ width: '100%', marginBottom: 16, padding: 12, fontWeight: 700 }} onClick={() => setAbierto(true)}>Soy docente · Asistencia y Calificaciones</button>;
+  return (
+    <div role="dialog" aria-modal="true" aria-label="Portal docente" style={{ position: 'fixed', inset: 0, zIndex: 100, overflowY: 'auto', background: '#f4f7fc', color: '#10294a', padding: 20 }}>
+      <div style={{ maxWidth: 440, margin: '0 auto' }}>
+        <small style={{ fontWeight: 700, letterSpacing: 1 }}>SIGEE · PLAN DOCENTE</small>
+        <h2 style={{ margin: '8px 0' }}>Solo Asistencia y Calificaciones</h2>
+        <p>Para docentes que trabajan de forma independiente, con sus propios cursos y estudiantes.</p>
+        {[['Asistencia', 'Registro diario, justificaciones y alerta de quienes más faltan.'], ['Calificaciones', 'Notas por trimestre, boletas y detección temprana de notas bajas.']].map(([t, d]) => (
+          <div key={t} style={{ background: '#fff', border: '1px solid #cdd8ea', borderRadius: 12, padding: 14, marginBottom: 10 }}><b>{t}</b><div>{d}</div></div>
+        ))}
+        <p style={{ fontWeight: 700 }}>Gratis por 1 mes. El plan de pago se anunciará después.</p>
+        <button type="button" disabled={!google} onClick={entrar} style={{ width: '100%', padding: 14, border: 0, borderRadius: 10, background: google ? '#1f5fbf' : '#9aa9c0', color: '#fff', fontWeight: 700, fontSize: 16 }}>Suscribirme con Google</button>
+        {google === false && <p role="status">El registro con Google estará disponible pronto.</p>}
+        {msg && <p role="alert">{msg}</p>}
+        <button type="button" onClick={() => setAbierto(false)} style={{ width: '100%', padding: 14, marginTop: 8, background: 'none', border: 0, color: '#1f5fbf' }}>Ya tengo cuenta · Iniciar sesión</button>
+      </div>
+    </div>
+  );
+}
