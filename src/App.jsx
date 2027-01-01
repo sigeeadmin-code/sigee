@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { SessionProvider, useSession } from './lib/SessionContext.jsx';
+import PanelAula from './pages/PanelAula.jsx';
 import { RegistroDocente, MisCursos, RegistrosDocentes } from './pages/DocenteLibre.jsx';
 import { rolesConAcceso, rutaPermitidaParaRolDb, RUTAS_LIBRE } from './lib/nav.js';
 import AvisoVersionNueva from './components/AvisoVersionNueva.jsx';
@@ -136,7 +137,7 @@ function Gate() {
     <ErrorBoundary reinicio={pathname}>
     <Routes>
       <Route element={<Shell />}>
-        <Route path="/" element={<Dashboard />} />
+        <Route path="/" element={profile.independiente ? <PanelAula /> : <Dashboard />} />
         <Route path="/instituciones" element={<Protegida path="/instituciones"><Planteles /></Protegida>} />
         <Route path="/instituciones/:id" element={<Protegida path="/instituciones"><PlantelDetalle /></Protegida>} />
         <Route path="/mis-cursos" element={<Protegida path="/mis-cursos"><MisCursos /></Protegida>} />
