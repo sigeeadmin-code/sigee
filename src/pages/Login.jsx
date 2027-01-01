@@ -143,7 +143,6 @@ export default function Login() {
       <main className="lg-panel">
         {modo === 'entrar' && (
           <form onSubmit={onSubmit} className="lg-tarjeta" noValidate={false}>
-            <PortalDocente />
             <h2>Iniciar sesión</h2>
             <p className="lg-sub">Ingresa con las credenciales que te entregó tu institución.</p>
 
@@ -178,6 +177,7 @@ export default function Login() {
             <div className="lg-sep">¿Tu institución aún no usa SIGEE?</div>
             <button type="button" className="lg-btn lg-btn-sec" onClick={() => abrirModo('demo')}>Solicitar demo de 5 días</button>
             <p className="lg-demo-nota">Recibirás un enlace de activación en tu correo. Los 5 días empiezan en tu primer ingreso.</p>
+            <PortalDocente />
           </form>
         )}
 

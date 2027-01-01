@@ -94,7 +94,7 @@ export function PortalDocente() {
     const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin } });
     if (error) setMsg(error.message);
   };
-  if (!abierto) return <button type="button" className="btn" style={{ width: '100%', marginBottom: 16, padding: 12, fontWeight: 700 }} onClick={() => setAbierto(true)}>Soy docente · Asistencia y Calificaciones</button>;
+  if (!abierto) return <button type="button" className="lg-btn lg-btn-sec" style={{ marginTop: 16 }} onClick={() => setAbierto(true)}>Registro solo docente</button>;
   return (
     <div role="dialog" aria-modal="true" aria-label="Portal docente" style={{ position: 'fixed', inset: 0, zIndex: 100, overflowY: 'auto', background: '#f4f7fc', color: '#10294a', padding: 20 }}>
       <div style={{ maxWidth: 440, margin: '0 auto' }}>
