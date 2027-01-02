@@ -1004,3 +1004,8 @@ td.hd-c:empty{border-left:.25mm solid #333 !important}
 @media (max-width:640px){.rd-head,.rd-body{padding:12px}.rd-list{grid-template-columns:1fr}.rd-est{min-height:46px}.rd-doc-n{min-width:100%}}
 @media (prefers-reduced-motion:reduce){.rd-kpi,.rd-chev{transition:none}}
 @media print{.rd{display:none}}
+
+/* Ventanas con .modal-overlay: fondo fijo desplazable; el cuadro crece con su contenido */
+.modal-overlay{position:fixed;inset:0;z-index:500;background:rgba(6,17,31,.55);overflow-y:auto;overscroll-behavior:contain;padding:24px 12px;align-items:flex-start!important}
+.modal-overlay>.modal{max-height:none;height:max-content;flex-shrink:0;margin:auto!important}
+@media print{.modal-overlay{position:static;background:none;overflow:visible;padding:0}}
