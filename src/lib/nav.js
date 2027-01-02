@@ -179,7 +179,7 @@ export const NAV_BY_ROL = {
     ]}
   ],
   docente: [
-    { cat: 'Mi aula', items: [{ to: '/mis-cursos', label: 'Mis cursos', icon: 'ti ti-school', requiere: 'libre' }] },
+    { cat: 'Mi aula', items: [{ to: '/mis-cursos', label: 'Mis cursos', icon: 'ti ti-school', requiere: 'libre' }, { to: '/representantes', label: 'Representantes y avisos', icon: 'ti ti-users', requiere: 'libre' }] },
     { cat: 'Principal', items: [
       { to: '/', label: 'Dashboard', icon: 'ti ti-layout-dashboard' },
       { to: '/anuncios', label: 'Anuncios', icon: 'ti ti-bell' },
@@ -263,4 +263,4 @@ export function rutaPermitidaParaRolDb(path, rolGrupo, rolDb) {
   return items.length > 0 && items.some(it => itemVisibleParaRolDb(it, rolDb));
 }
 
-export const RUTAS_LIBRE = ['/', '/mis-cursos', '/asistencia', '/calificaciones', '/justificaciones', '/boletas', '/configuracion'];
+export const RUTAS_LIBRE = ['/', '/mis-cursos', '/representantes', '/asistencia', '/calificaciones', '/justificaciones', '/boletas', '/configuracion'];
