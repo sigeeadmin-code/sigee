@@ -1,3 +1,4 @@
+import { arrastrarModal } from '../lib/arrastrar.js';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSession } from '../lib/SessionContext.jsx';
 import { API_URL } from '../lib/data.js';
@@ -124,7 +125,7 @@ export default function ListadosEstudiantesModal({ onClose, paraleloIdInicial = 
   return (
     <div className="modal-overlay" onClick={onClose} style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '24px 12px', overflowY: 'auto' }}>
       <div className="modal" style={{ maxWidth: 680, width: '100%', margin: '0 auto', borderRadius: 'var(--r3)', boxShadow: 'var(--sh3)', overflow: 'hidden' }} onClick={e => e.stopPropagation()}>
-        <div style={{ background: 'linear-gradient(135deg, #0c1c30 0%, #112540 50%, #0e7490 100%)', color: '#fff', padding: '16px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div onPointerDown={arrastrarModal} title="Arrastra para mover la ventana" style={{ cursor: 'move', touchAction: 'none', userSelect: 'none', background: 'linear-gradient(135deg, #0c1c30 0%, #112540 50%, #0e7490 100%)', color: '#fff', padding: '16px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
             <div style={{ fontSize: 16, fontWeight: 800 }}>Reportes e impresión</div>
             <div style={{ fontSize: 12, opacity: 0.8, marginTop: 2 }}>{tituloContexto || 'Asistencia y faltas · Junta de curso · Resumen del inspector · Nómina'}</div>
