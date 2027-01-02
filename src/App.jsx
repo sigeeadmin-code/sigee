@@ -3,6 +3,7 @@ import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { SessionProvider, useSession } from './lib/SessionContext.jsx';
 import { AvisoSuscripcion, SuscripcionVencida, PagosDocentes, estadoSuscripcion } from './pages/Suscripcion.jsx';
 import Representantes from './pages/Representantes.jsx';
+import EditarEstudiantes from './pages/EditarEstudiantes.jsx';
 import PanelAula from './pages/PanelAula.jsx';
 import { RegistroDocente, MisCursos, RegistrosDocentes, ResumenModoDocente } from './pages/DocenteLibre.jsx';
 import { rolesConAcceso, rutaPermitidaParaRolDb, RUTAS_LIBRE } from './lib/nav.js';
@@ -144,7 +145,7 @@ function Gate() {
         <Route path="/instituciones" element={<Protegida path="/instituciones"><Planteles /></Protegida>} />
         <Route path="/instituciones/:id" element={<Protegida path="/instituciones"><PlantelDetalle /></Protegida>} />
         <Route path="/representantes" element={<Protegida path="/representantes"><Representantes /></Protegida>} />
-        <Route path="/mis-cursos" element={<Protegida path="/mis-cursos"><MisCursos /></Protegida>} />
+        <Route path="/mis-cursos" element={<Protegida path="/mis-cursos"><MisCursos /><EditarEstudiantes /></Protegida>} />
         <Route path="/registros-docentes" element={<Protegida path="/registros-docentes"><RegistrosDocentes /></Protegida>} />
         <Route path="/roles-permisos" element={<Protegida path="/roles-permisos"><RolesPermisos /></Protegida>} />
         <Route path="/diagnostico" element={<Protegida path="/diagnostico"><Diagnostico /></Protegida>} />
