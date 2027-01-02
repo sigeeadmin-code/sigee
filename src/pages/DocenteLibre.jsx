@@ -23,7 +23,7 @@ export function RegistroDocente({ usuario }) {
       <Campo placeholder="Apellidos" required {...c('apellidos')} />
       <Campo placeholder="Cédula" required inputMode="numeric" pattern="\d{10}" maxLength={10} {...c('cedula')} />
       <Campo placeholder="Código AMIE de tu colegio (opcional)" {...c('amie')} />
-      <label><input type="checkbox" required checked={f.acepta} onChange={(e) => setF({ ...f, acepta: e.target.checked })} /> Acepto la política de datos y tengo autorización para registrar a mis estudiantes. Gratis por 1 mes.</label>
+      <label><input type="checkbox" required checked={f.acepta} onChange={(e) => setF({ ...f, acepta: e.target.checked })} /> Acepto la política de datos y tengo autorización para registrar a mis estudiantes. Primer mes gratis, luego US$ 5 al mes.</label>
       {msg && <p role="alert">{msg}</p>}
       <button className="btn btn-primary" style={{ marginTop: 12 }}>Empezar</button>{' '}
       <button type="button" className="btn" onClick={() => supabase.auth.signOut({ scope: 'local' })}>Salir</button>
@@ -48,7 +48,7 @@ export function MisCursos() {
   return (
     <div className="card" style={{ padding: 16 }}>
       <h3>Mis cursos</h3>
-      {profile.gratisHasta && <p>Gratis hasta el {new Date(profile.gratisHasta).toLocaleDateString('es-EC')}</p>}
+      {profile.gratisHasta && <p>Suscripción vigente hasta el {new Date(profile.gratisHasta).toLocaleDateString('es-EC')}</p>}
       <select className="fc" {...c('grado')}>{GRADOS.map((g) => <option key={g}>{g}</option>)}</select>
       <Campo placeholder="Paralelo" {...c('paralelo')} />
       <Campo placeholder="Materia" {...c('materia')} />
@@ -127,7 +127,7 @@ export function RegistrosDocentes() {
             </div>
             {abierto === r.id && (
               <div style={{ marginTop: 8 }}>
-                <p>Registro: {fecha(r.registro)} · Último ingreso: {fecha(r.ultimo)} · Gratis hasta: {fecha(r.gratis_hasta)} · {r.sesiones} sesiones{r.amie && ` · AMIE ${r.amie}`}</p>
+                <p>Registro: {fecha(r.registro)} · Último ingreso: {fecha(r.ultimo)} · Vigente hasta: {fecha(r.gratis_hasta)} · {r.sesiones} sesiones{r.amie && ` · AMIE ${r.amie}`}</p>
                 <b>Cursos y paralelos</b><ul>{r.cursos.map((c) => <li key={c}>{c}</li>)}</ul>
                 <b>Últimas sesiones</b>
                 {r.historial.length ? <ul>{r.historial.map((h) => <li key={h.inicio}>{fecha(h.inicio, { dateStyle: 'short', timeStyle: 'short' })} · {horas(h.min)}</li>)}</ul> : <p>Sin sesiones registradas.</p>}
@@ -164,7 +164,7 @@ export function PortalDocente() {
         {[['Asistencia', 'Registro diario, justificaciones y alerta de quienes más faltan.'], ['Calificaciones', 'Notas por trimestre, boletas y detección temprana de notas bajas.']].map(([t, d]) => (
           <div key={t} style={{ background: '#fff', border: '1px solid #cdd8ea', borderRadius: 12, padding: 14, marginBottom: 10 }}><b>{t}</b><div>{d}</div></div>
         ))}
-        <p style={{ fontWeight: 700 }}>Gratis por 1 mes. El plan de pago se anunciará después.</p>
+        <p style={{ fontWeight: 700 }}>Primer mes gratis. Luego US$ 5 al mes por docente.</p>
         <button type="button" disabled={!google} onClick={entrar} style={{ width: '100%', padding: 14, border: 0, borderRadius: 10, background: google ? '#1f5fbf' : '#9aa9c0', color: '#fff', fontWeight: 700, fontSize: 16 }}>Suscribirme con Google</button>
         {google === false && <p role="status">El registro con Google estará disponible pronto.</p>}
         {msg && <p role="alert">{msg}</p>}

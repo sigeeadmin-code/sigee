@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { SessionProvider, useSession } from './lib/SessionContext.jsx';
+import { AvisoSuscripcion, SuscripcionVencida, PagosDocentes, estadoSuscripcion } from './pages/Suscripcion.jsx';
 import PanelAula from './pages/PanelAula.jsx';
 import { RegistroDocente, MisCursos, RegistrosDocentes, ResumenModoDocente } from './pages/DocenteLibre.jsx';
 import { rolesConAcceso, rutaPermitidaParaRolDb, RUTAS_LIBRE } from './lib/nav.js';
@@ -128,6 +129,7 @@ function Gate() {
   if (sinRegistro) return <RegistroDocente usuario={sinRegistro} />;
   if (!profile) return <Login />;
   if (profile.suspendido) return <div className="splash">Tu acceso está suspendido. Contacta al administrador de SIGEE.</div>;
+  if (profile.independiente && estadoSuscripcion(profile.gratisHasta).cortado) return <SuscripcionVencida />;
   if (demo?.vencida) return <DemoVencida />;
   if (profile.rolDb === 'super_admin') {
     if (pathname === '/hub-colegio-lumen') return <React.Suspense fallback={<div className="splash">Cargando…</div>}><HubColegioLumen /></React.Suspense>;
@@ -137,7 +139,7 @@ function Gate() {
     <ErrorBoundary reinicio={pathname}>
     <Routes>
       <Route element={<Shell />}>
-        <Route path="/" element={profile.independiente ? <PanelAula /> : <>{profile.rolDb === 'super_admin' && <ResumenModoDocente />}<Dashboard /></>} />
+        <Route path="/" element={profile.independiente ? <><AvisoSuscripcion /><PanelAula /></> : <>{profile.rolDb === 'super_admin' && <ResumenModoDocente />}<Dashboard /></>} />
         <Route path="/instituciones" element={<Protegida path="/instituciones"><Planteles /></Protegida>} />
         <Route path="/instituciones/:id" element={<Protegida path="/instituciones"><PlantelDetalle /></Protegida>} />
         <Route path="/mis-cursos" element={<Protegida path="/mis-cursos"><MisCursos /></Protegida>} />
@@ -162,7 +164,7 @@ function Gate() {
         <Route path="/contenido-sitio" element={<ContenidoSitio />} />
         <Route path="/demos" element={<Protegida path="/demos"><DemosAdmin /></Protegida>} />
         <Route path="/usuarios" element={<Protegida path="/usuarios"><Usuarios /></Protegida>} />
-        <Route path="/financiero" element={<Protegida path="/financiero"><FinancieroRuta /></Protegida>} />
+        <Route path="/financiero" element={<>{profile.rolDb === 'super_admin' && <Protegida path="/financiero"><PagosDocentes /></Protegida>}<Protegida path="/financiero"><FinancieroRuta /></Protegida></>} />
         <Route path="/nomina" element={<Protegida path="/nomina"><Nomina /></Protegida>} />
         <Route path="/crm-laboral" element={<Protegida path="/crm-laboral"><CrmLaboral /></Protegida>} />
         <Route path="/configuracion" element={<Configuracion />} />
